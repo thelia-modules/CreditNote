@@ -217,15 +217,14 @@
                     <td class="text-end">
                       {% if invoiced or ob.is_full_refund %}
                         <input type="hidden" name="credit_note_create[order_product_quantity][{{ product.id }}]" value="{{ product.current_quantity }}">
-                        {{ product.current_quantity }}
+                        {{ product.current_quantity|format_quantity(product.quantity_decimals, product.unit_code) }}
                       {% else %}
-                        <select class="form-select form-select-sm js-order-product-quantity" name="credit_note_create[order_product_quantity][{{ product.id }}]">
-                          {% for q in 0..product.quantity %}
-                            <option value="{{ q }}" {{ product.current_quantity == q ? 'selected' : '' }}>{{ q }}</option>
-                          {% endfor %}
-                        </select>
+                        <input type="number" class="form-control form-control-sm d-inline-block w-auto text-end js-order-product-quantity"
+                               name="credit_note_create[order_product_quantity][{{ product.id }}]"
+                               value="{{ product.current_quantity }}" min="0" max="{{ product.quantity }}" step="{{ product.quantity_step }}"
+                               aria-label="{{ 'Quantity'|trans({}, 'creditnote.bo.default-twig') }}">
                       {% endif %}
-                      / {{ product.quantity }}
+                      / {{ product.quantity|format_quantity(product.quantity_decimals, product.unit_code) }}
                     </td>
                     <td class="text-end">{{ product.total }}</td>
                   </tr>

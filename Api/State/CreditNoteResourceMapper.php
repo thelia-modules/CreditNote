@@ -67,7 +67,7 @@ final readonly class CreditNoteResourceMapper
                     'orderProductId' => $detail->getOrderProductId(),
                     'title' => $detail->getTitle(),
                     'type' => $detail->getType(),
-                    'quantity' => (int) $detail->getQuantity(),
+                    'quantity' => (float) $detail->getQuantity(),
                     'price' => \sprintf('%.6F', (float) $detail->getPrice()),
                     'priceWithTax' => \sprintf('%.6F', (float) $detail->getPriceWithTax()),
                 ];

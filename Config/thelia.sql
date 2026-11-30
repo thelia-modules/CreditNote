@@ -272,7 +272,7 @@ CREATE TABLE `credit_note_detail`
     `tax_rule_id` INTEGER,
     `order_product_id` INTEGER,
     `type` VARCHAR(55),
-    `quantity` INTEGER DEFAULT 0 NOT NULL,
+    `quantity` DOUBLE DEFAULT 0 NOT NULL,
     `title` VARCHAR(255),
     `created_at` DATETIME,
     `updated_at` DATETIME,

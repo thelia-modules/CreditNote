@@ -52,7 +52,7 @@ final readonly class CreditNoteAdminCreateProcessor implements ProcessorInterfac
                 throw new UnprocessableEntityHttpException(\sprintf('Line %d is given twice.', (int) $line['orderProductId']));
             }
 
-            $quantities[(int) $line['orderProductId']] = (int) $line['quantity'];
+            $quantities[(int) $line['orderProductId']] = (float) $line['quantity'];
         }
 
         try {

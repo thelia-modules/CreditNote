@@ -20,7 +20,7 @@
         <td class="text-center">
           <span class="badge" style="background-color: {{ detail.status_color }}">{{ detail.status_title }}</span>
         </td>
-        <td class="text-center">{{ detail.quantity }}</td>
+        <td class="text-center">{{ detail.quantity|format_quantity(detail.quantity_decimals, detail.unit_code) }}</td>
       </tr>
     {% endfor %}
     </tbody>

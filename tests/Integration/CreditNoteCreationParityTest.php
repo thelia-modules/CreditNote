@@ -112,7 +112,7 @@ final class CreditNoteCreationParityTest extends BackOfficeRouteTestCase
             $lines[] = [
                 'type' => $detail->getType(),
                 'title' => $detail->getTitle(),
-                'quantity' => (int) $detail->getQuantity(),
+                'quantity' => (float) $detail->getQuantity(),
                 'price' => \sprintf('%.6F', (float) $detail->getPrice()),
                 'priceWithTax' => \sprintf('%.6F', (float) $detail->getPriceWithTax()),
             ];

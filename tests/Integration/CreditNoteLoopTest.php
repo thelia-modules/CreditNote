@@ -72,7 +72,9 @@ final class CreditNoteLoopTest extends IntegrationTestCase
 
         self::assertCount(1, $rows);
         self::assertSame('Violet', $rows[0]['TITLE']);
-        self::assertSame(2, $rows[0]['QUANTITY']);
+        self::assertSame(2.0, $rows[0]['QUANTITY']);
+        self::assertSame(0, $rows[0]['QUANTITY_DECIMALS'], 'a line sold by the piece');
+        self::assertSame('', $rows[0]['UNIT_CODE'], 'a loop writes no value as an empty string');
         self::assertSame('98.000000', $rows[0]['PRICE']);
         self::assertSame('117.600000', $rows[0]['PRICE_WITH_TAX']);
         self::assertSame($order->getOrderProducts()->getFirst()->getId(), $rows[0]['ORDER_PRODUCT_ID']);

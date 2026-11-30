@@ -8,10 +8,11 @@ use CreditNote\Exception\CreditNoteLineExceedsOrderException;
 use CreditNote\Model\CreditNote;
 use CreditNote\Model\Map\CreditNoteTableMap;
 use Propel\Runtime\Propel;
+use Thelia\Domain\Catalog\Quantity\QuantityScale;
 
 /**
  * A line of an order is refunded once: the credit notes of the order never give back more
- * units of a line than it holds, whatever the amounts and whether the ceiling of the order is
+ * of a line than it holds (units, or 1.25 kg of a line sold by measure), whatever the amounts and whether the ceiling of the order is
  * on or off. A refused credit note gives nothing back. A commercial gesture beyond the order
  * is a free amount, not a second refund of the same line.
  */
@@ -40,7 +41,7 @@ final readonly class CreditNoteOrderLines
                 continue;
             }
 
-            $asked[(int) $orderProductId] = ($asked[(int) $orderProductId] ?? 0) + (int) $creditNoteDetail->getQuantity();
+            $asked[(int) $orderProductId] = ($asked[(int) $orderProductId] ?? 0.0) + (float) $creditNoteDetail->getQuantity();
             $lines[(int) $orderProductId] = $creditNoteDetail->getOrderProduct();
         }
 
@@ -54,11 +55,21 @@ final readonly class CreditNoteOrderLines
         $refunded = $this->refundedByOthers($creditNote, array_values(array_keys($asked)));
 
         foreach ($asked as $orderProductId => $quantity) {
-            $held = (int) $lines[$orderProductId]->getQuantity();
-            $already = $refunded[$orderProductId] ?? 0;
+            $line = $lines[$orderProductId];
+            $held = (float) $line->getQuantity();
+            $already = $refunded[$orderProductId] ?? 0.0;
 
-            if ($already + $quantity > $held) {
-                throw new CreditNoteLineExceedsOrderException((string) $order->getRef(), (string) $lines[$orderProductId]->getTitle(), $held, $already, $quantity);
+            // Compared in millionths, what a quantity is stored to: 0.1 + 0.2 is 0.3.
+            if (QuantityScale::micro($already) + QuantityScale::micro($quantity) > QuantityScale::micro($held)) {
+                throw new CreditNoteLineExceedsOrderException(
+                    (string) $order->getRef(),
+                    (string) $line->getTitle(),
+                    $held,
+                    $already,
+                    $quantity,
+                    (int) $line->getQuantityDecimals(),
+                    $line->getUnitCode(),
+                );
             }
         }
     }
@@ -66,7 +77,7 @@ final readonly class CreditNoteOrderLines
     /**
      * @param list<int> $orderProductIds
      *
-     * @return array<int, int> the units the other credit notes refund, by order product id
+     * @return array<int, float> what the other credit notes refund, by order product id
      */
     private function refundedByOthers(CreditNote $creditNote, array $orderProductIds): array
     {
@@ -92,6 +103,6 @@ final readonly class CreditNoteOrderLines
 
         $statement->execute();
 
-        return array_map('intval', $statement->fetchAll(\PDO::FETCH_KEY_PAIR));
+        return array_map('floatval', $statement->fetchAll(\PDO::FETCH_KEY_PAIR));
     }
 }

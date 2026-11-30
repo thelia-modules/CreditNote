@@ -144,7 +144,7 @@ final class CreditNoteApiTest extends ApiTestCase
         self::assertSame('back_product', $item['type']);
         self::assertSame('235.200000', $item['balance']);
         self::assertCount(1, $item['lines']);
-        self::assertSame(2, $item['lines'][0]['quantity']);
+        self::assertSame(2.0, $item['lines'][0]['quantity'], 'a quantity is a number with decimals, as order_product.quantity is');
         self::assertSame('117.600000', $item['lines'][0]['priceWithTax']);
 
         self::assertSame(404, $this->jsonRequest('GET', '/api/admin/credit_notes/999999', token: $token)->getStatusCode());
@@ -260,8 +260,31 @@ final class CreditNoteApiTest extends ApiTestCase
         self::assertSame(201, $response->getStatusCode(), (string) $response->getContent());
         $created = self::decodeJson($response);
         self::assertSame('proposed', $created['status'], 'a draft unless told otherwise');
-        self::assertSame(2, $created['lines'][0]['quantity'], 'the whole quantity of the line');
+        self::assertSame(2.0, $created['lines'][0]['quantity'], 'the whole quantity of the line');
         self::assertSame(\sprintf('%.6F', 235.2 + (float) $order->getPostage() - (float) $order->getDiscount()), $created['totalPriceWithTax']);
+    }
+
+    #[Test]
+    public function anAdministratorRefundsPartOfALineSoldByMeasure(): void
+    {
+        $order = $this->fixture->paidOrderSoldByMeasure($this->fixture->customer());
+        $line = $order->getOrderProducts()->getFirst();
+        $token = $this->authenticateAsAdmin($this->administrator());
+        $post = fn (float $quantity) => $this->jsonRequest('POST', '/api/admin/credit_notes', [
+            'orderId' => $order->getId(),
+            'type' => 'back_product',
+            'lines' => [['orderProductId' => $line->getId(), 'quantity' => $quantity]],
+        ], $token, 'json');
+
+        $tooPrecise = $post(0.333);
+        self::assertSame(422, $tooPrecise->getStatusCode(), 'a line sold with two decimals');
+        self::assertStringContainsString('is sold with 2 decimal(s), 0.333 asked', (string) $tooPrecise->getContent());
+
+        $response = $post(0.5);
+        self::assertSame(201, $response->getStatusCode(), (string) $response->getContent());
+        $created = self::decodeJson($response);
+        self::assertSame(0.5, $created['lines'][0]['quantity']);
+        self::assertSame('58.800000', $created['totalPriceWithTax'], 'half a kilogram at 117.60 per kilogram');
     }
 
     #[Test]

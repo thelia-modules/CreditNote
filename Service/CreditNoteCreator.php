@@ -16,6 +16,7 @@ use CreditNote\Model\CreditNoteStatusQuery;
 use CreditNote\Model\CreditNoteTypeQuery;
 use CreditNote\Model\Map\CreditNoteTableMap;
 use Propel\Runtime\Propel;
+use Thelia\Domain\Catalog\Quantity\QuantityScale;
 use Thelia\Model\Order;
 use Thelia\Model\OrderQuery;
 
@@ -41,7 +42,8 @@ final readonly class CreditNoteCreator
     }
 
     /**
-     * @param array<int, int> $quantities the quantity to refund by order product id; ignored for a full refund
+     * @param array<int, float> $quantities the quantity to refund by order product id, with the decimals
+     *                                     the line was sold with (1.25 for 1.25 kg); ignored for a full refund
      *
      * @throws CreditNoteCreationException     when what is asked cannot make a credit note
      * @throws CreditNoteExceedsOrderException when the credit notes of the order would refund more than it was worth
@@ -118,7 +120,7 @@ final readonly class CreditNoteCreator
     }
 
     /**
-     * @param array<int, int> $quantities
+     * @param array<int, float> $quantities
      */
     private function addOrderLines(CreditNote $creditNote, Order $order, array $quantities, bool $fullRefund): void
     {
@@ -133,16 +135,20 @@ final readonly class CreditNoteCreator
                 $orderProduct = $orderProducts[(int) $orderProductId]
                     ?? throw new CreditNoteCreationException(\sprintf('Line %d is not a line of order %s.', $orderProductId, $order->getRef()));
 
-                if ((int) $quantity <= 0 || (int) $quantity > (int) $orderProduct->getQuantity()) {
+                if (QuantityScale::micro($quantity) <= 0 || QuantityScale::micro($quantity) > QuantityScale::micro((float) $orderProduct->getQuantity())) {
                     throw new CreditNoteCreationException(\sprintf('Line %d of order %s holds %s, %s asked.', $orderProductId, $order->getRef(), (string) $orderProduct->getQuantity(), (string) $quantity));
+                }
+
+                if (!QuantityScale::fits($quantity, (int) $orderProduct->getQuantityDecimals())) {
+                    throw new CreditNoteCreationException(\sprintf('Line %d of order %s is sold with %d decimal(s), %s asked.', $orderProductId, $order->getRef(), (int) $orderProduct->getQuantityDecimals(), (string) $quantity));
                 }
             }
         }
 
         foreach ($orderProducts as $orderProductId => $orderProduct) {
-            $quantity = $fullRefund ? (int) $orderProduct->getQuantity() : (int) ($quantities[$orderProductId] ?? 0);
+            $quantity = $fullRefund ? (float) $orderProduct->getQuantity() : (float) ($quantities[$orderProductId] ?? 0);
 
-            if ($quantity <= 0) {
+            if (QuantityScale::micro($quantity) <= 0) {
                 continue;
             }
 
