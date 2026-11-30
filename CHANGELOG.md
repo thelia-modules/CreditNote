@@ -1,3 +1,11 @@
+# 5.1.0
+
+- **The module needs Thelia 3.4**, the version that sells by measure. A credit note refunds a line sold by measure as the order sold it: 1.25 kg, not 1. The quantity of a credit note line is kept with its decimals (`credit_note_detail.quantity` becomes a `DOUBLE`, `Config/Update/sql/5.1.0.sql`); it used to be cut to a whole number, so the total of the credit note was wrong and a line of less than one unit (0.5 kg) was left out of it without a word.
+- The back-office modal takes the quantity of such a line in a number field, by the step of the line (0.01 for a line sold with two decimals), up to the quantity ordered, instead of a list of whole numbers. The quantities of the modal and of the credit notes listed under a line of the order page are written with their decimals and their unit ("1.25 kg").
+- `credit-note-detail` loop: new `QUANTITY_DECIMALS` and `UNIT_CODE`, read from the order line, for a template to write the quantity with the `format_quantity` filter of Thelia. 0 and null on a line without order line (a free amount, the postage). `QUANTITY` is a float.
+- A line of an order is refunded once, counted in its unit: 1 kg then 0.25 kg of a line of 1.25 kg pass, 0.01 kg more is refused. The message gives the quantities with their decimals and their unit, in the language of the back-office.
+- API: `quantity` of a line is a number (`1.25`) on `POST /api/admin/credit_notes` and on the lines read back. A quantity with more decimals than the line was sold with is refused (422).
+
 # 5.0.0
 
 - **The module is now a payment module and needs Thelia 3.3.** A customer pays part of an order, or the whole of it, with their accepted credit notes, through the payment in several parts of Thelia (`InstantPaymentModuleInterface`). The module type changes by itself when the shop refreshes its modules, and the module shows in the list of payment modules of the back-office. Using a credit note is a payment: the invoice keeps its full total and nothing is written in the discount of the cart or of the order.

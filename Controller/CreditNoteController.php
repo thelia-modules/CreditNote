@@ -54,6 +54,8 @@ use Thelia\Core\Security\Resource\AdminResources;
 use Thelia\Core\Security\SecurityContext;
 use Thelia\Core\Template\ParserContext;
 use Thelia\Core\Translation\Translator;
+use Thelia\Domain\Catalog\Quantity\QuantityFormatter;
+use Thelia\Domain\Catalog\Quantity\UnitCode;
 use Thelia\Exception\TheliaProcessException;
 use Thelia\Form\Exception\FormValidationException;
 use Thelia\Log\Tlog;
@@ -219,7 +221,7 @@ class CreditNoteController extends BaseAdminController
             $request->getSession()->getFlashBag()->add('danger', $this->exceedsOrderMessage($request, $e));
         } catch (CreditNoteLineExceedsOrderException $e) {
             $con->rollBack();
-            $request->getSession()->getFlashBag()->add('danger', $this->lineExceedsOrderMessage($e));
+            $request->getSession()->getFlashBag()->add('danger', $this->lineExceedsOrderMessage($request, $e));
         } catch (\Exception $e) {
             $con->rollBack();
             throw $e;
@@ -290,7 +292,7 @@ class CreditNoteController extends BaseAdminController
             $request->getSession()->getFlashBag()->add('danger', $this->exceedsOrderMessage($request, $e));
         } catch (CreditNoteLineExceedsOrderException $e) {
             $con->rollBack();
-            $request->getSession()->getFlashBag()->add('danger', $this->lineExceedsOrderMessage($e));
+            $request->getSession()->getFlashBag()->add('danger', $this->lineExceedsOrderMessage($request, $e));
         } catch (\Exception $e) {
             $con->rollBack();
             throw $e;
@@ -520,16 +522,25 @@ class CreditNoteController extends BaseAdminController
         }
     }
 
-    private function lineExceedsOrderMessage(CreditNoteLineExceedsOrderException $exception): string
+    /**
+     * The quantities are written as the order sold them, in the language of the back-office:
+     * "1,25 kg" for a line sold by measure, "2" for a line sold by the piece.
+     */
+    private function lineExceedsOrderMessage(Request $request, CreditNoteLineExceedsOrderException $exception): string
     {
+        $formatter = new QuantityFormatter();
+        $unitCode = UnitCode::tryFrom((string) $exception->unitCode);
+        $locale = $request->getLocale();
+        $quantity = static fn (float $quantity): string => $formatter->format($quantity, $exception->quantityDecimals, $unitCode, $locale);
+
         return $this->getTranslator()->trans(
             'The line "%line%" of order %order% holds %held%: %refunded% already refunded by its credit notes, %asked% asked.',
             [
                 '%line%' => $exception->lineTitle,
                 '%order%' => $exception->orderRef,
-                '%held%' => $exception->held,
-                '%refunded%' => $exception->refunded,
-                '%asked%' => $exception->asked,
+                '%held%' => $quantity($exception->held),
+                '%refunded%' => $quantity($exception->refunded),
+                '%asked%' => $quantity($exception->asked),
             ],
             CreditNoteModule::DOMAIN_MESSAGE
         );
@@ -942,7 +953,7 @@ class CreditNoteController extends BaseAdminController
         /** @var string $freeAmountTypes */
         $action = $formValidate->get('action')->getData();
 
-        /** @var int[] $orderProductQuantities */
+        /** @var array<int, string> $orderProductQuantities "1.25" for 1.25 kg of a line sold by measure */
         $orderProductQuantities = $formValidate->get('order_product_quantity')->getData();
 
         foreach ($creditNote->getOrder()->getOrderProducts() as $orderProduct) {
@@ -959,10 +970,10 @@ class CreditNoteController extends BaseAdminController
             }
 
             if ($creditNote->getCreditNoteType()->getCode() === CreditNoteHelper::TYPE_ORDER_FULL_REFUND) {
-                $creditNoteDetail->setQuantity($orderProduct->getQuantity());
+                $creditNoteDetail->setQuantity((float) $orderProduct->getQuantity());
             } else {
                 if (isset($orderProductQuantities[$orderProduct->getId()])) {
-                    $creditNoteDetail->setQuantity($orderProductQuantities[$orderProduct->getId()]);
+                    $creditNoteDetail->setQuantity((float) str_replace(',', '.', (string) $orderProductQuantities[$orderProduct->getId()]));
                 }
             }
 

@@ -17,8 +17,14 @@ use Thelia\Core\Template\Element\LoopResultRow;
 use Thelia\Core\Template\Element\PropelSearchLoopInterface;
 use Thelia\Core\Template\Loop\Argument\Argument;
 use Thelia\Core\Template\Loop\Argument\ArgumentCollection;
+use Thelia\Model\Map\OrderProductTableMap;
 
 /**
+ * A line refunds the quantity of its order line with the decimals and the unit that line was
+ * sold with (QUANTITY_DECIMALS, UNIT_CODE), for a template to write "1,25 kg" with the
+ * `format_quantity` filter. A line without order line, a free amount or the postage, has 0
+ * decimals and no unit.
+ *
  * @author Gilles Bourgeat <gilles.bourgeat@gmail.com>
  *
  * @method int[] getId()
@@ -52,6 +58,10 @@ class CreditNoteDetail extends BaseI18nLoop implements PropelSearchLoopInterface
     public function buildModelCriteria(): ModelCriteria
     {
         $query = new CreditNoteDetailQuery();
+        $query
+            ->leftJoinOrderProduct()
+            ->withColumn(OrderProductTableMap::COL_QUANTITY_DECIMALS, 'quantity_decimals')
+            ->withColumn(OrderProductTableMap::COL_UNIT_CODE, 'unit_code');
 
         if (null !== $id = $this->getId()) {
             $query->filterById($id);
@@ -102,6 +112,8 @@ class CreditNoteDetail extends BaseI18nLoop implements PropelSearchLoopInterface
                 ->set("ORDER_PRODUCT_ID", $entry->getOrderProductId())
                 ->set("TYPE", $entry->getType())
                 ->set("QUANTITY", $entry->getQuantity())
+                ->set("QUANTITY_DECIMALS", (int) $entry->getVirtualColumn('quantity_decimals'))
+                ->set("UNIT_CODE", $entry->getVirtualColumn('unit_code'))
                 ->set("TITLE", $entry->getTitle())
             ;
             $this->addOutputFields($row, $entry);

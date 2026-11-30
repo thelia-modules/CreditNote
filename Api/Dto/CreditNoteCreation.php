@@ -31,13 +31,14 @@ final class CreditNoteCreation
     public string $status = 'proposed';
 
     /**
-     * @var list<array{orderProductId: int, quantity: int}>
+     * @var list<array{orderProductId: int, quantity: int|float}> a quantity with the decimals the line was
+     *                                                         sold with: 1.25 for 1.25 kg
      */
     #[Groups([self::GROUP_WRITE])]
     #[Assert\All([
         new Assert\Collection(fields: [
             'orderProductId' => [new Assert\NotNull(), new Assert\Type('integer'), new Assert\Positive()],
-            'quantity' => [new Assert\NotNull(), new Assert\Type('integer'), new Assert\Positive()],
+            'quantity' => [new Assert\NotNull(), new Assert\Type(['integer', 'float']), new Assert\Positive()],
         ]),
     ])]
     public array $lines = [];

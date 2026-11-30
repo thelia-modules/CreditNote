@@ -334,19 +334,23 @@ final class CreditNoteModalPresenter
             }
 
             $current = $isFullRefund
-                ? (int) $orderProduct->getQuantity()
-                : (int) ($existingQuantities[$orderProduct->getId()] ?? 0);
+                ? (float) $orderProduct->getQuantity()
+                : (float) ($existingQuantities[$orderProduct->getId()] ?? 0);
+            $decimals = (int) $orderProduct->getQuantityDecimals();
 
             $products[] = [
                 'id' => $orderProduct->getId(),
                 'title' => $orderProduct->getTitle(),
                 'ref' => $orderProduct->getProductRef(),
-                'quantity' => (int) $orderProduct->getQuantity(),
+                'quantity' => (float) $orderProduct->getQuantity(),
                 'current_quantity' => $current,
+                'quantity_decimals' => $decimals,
+                'quantity_step' => \sprintf('%.'.$decimals.'F', 10 ** -$decimals),
+                'unit_code' => $orderProduct->getUnitCode(),
                 'price' => $this->money($price, $currencyId),
                 'tax' => $this->money($tax, $currencyId),
                 'taxed_price' => $this->money($price + $tax, $currencyId),
-                'total' => $this->money(($price + $tax) * (int) $orderProduct->getQuantity(), $currencyId),
+                'total' => $this->money(($price + $tax) * (float) $orderProduct->getQuantity(), $currencyId),
             ];
         }
 

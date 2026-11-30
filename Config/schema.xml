@@ -242,7 +242,7 @@
 
         <column name="type" type="VARCHAR" size="55" />
 
-        <column name="quantity" defaultValue="0" required="true" type="INTEGER" />
+        <column name="quantity" defaultValue="0" required="true" type="DOUBLE" />
 
         <column name="title" type="VARCHAR" size="255" />
 

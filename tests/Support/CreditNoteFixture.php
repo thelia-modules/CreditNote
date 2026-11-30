@@ -48,6 +48,21 @@ final class CreditNoteFixture
      */
     public function paidOrder(Customer $customer): Order
     {
+        return $this->paidOrderOf($customer, 2.0, 0, null);
+    }
+
+    /**
+     * A paid order with one line sold by measure, at the same prices per unit as paidOrder():
+     * 1.25 kg by default, frozen with its decimals and its unit as the core freezes them when
+     * the order is placed.
+     */
+    public function paidOrderSoldByMeasure(Customer $customer, float $quantity = 1.25, int $quantityDecimals = 2, string $unitCode = 'kg'): Order
+    {
+        return $this->paidOrderOf($customer, $quantity, $quantityDecimals, $unitCode);
+    }
+
+    private function paidOrderOf(Customer $customer, float $quantity, int $quantityDecimals, ?string $unitCode): Order
+    {
         $order = $this->factory->order($customer, ['statusCode' => OrderStatus::CODE_PAID]);
 
         $orderProduct = (new OrderProduct())
@@ -55,7 +70,9 @@ final class CreditNoteFixture
             ->setProductRef('PROD013')
             ->setProductSaleElementsRef('PROD013-0')
             ->setTitle('Violet')
-            ->setQuantity(2)
+            ->setQuantity($quantity)
+            ->setQuantityDecimals($quantityDecimals)
+            ->setUnitCode($unitCode)
             ->setPrice('98.000000')
             ->setPromoPrice('0.000000')
             ->setWasNew(0)
@@ -117,7 +134,7 @@ final class CreditNoteFixture
             ->setTotalPriceWithTax(\sprintf('%.6F', $amountWithTax));
     }
 
-    public function creditNote(Customer $customer, ?Order $order, string $statusCode = 'proposed', int $quantity = 1, string $typeCode = 'back_product'): CreditNote
+    public function creditNote(Customer $customer, ?Order $order, string $statusCode = 'proposed', float $quantity = 1, string $typeCode = 'back_product'): CreditNote
     {
         $status = CreditNoteStatusQuery::create()->findOneByCode($statusCode)
             ?? throw new \RuntimeException(\sprintf('The credit note status "%s" is not seeded.', $statusCode));

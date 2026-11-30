@@ -124,7 +124,7 @@ final class CreditNote
     public ?\DateTimeInterface $createdAt = null;
 
     /**
-     * @var list<array{orderProductId: ?int, title: ?string, type: ?string, quantity: int, price: string, priceWithTax: string}>
+     * @var list<array{orderProductId: ?int, title: ?string, type: ?string, quantity: float, price: string, priceWithTax: string}>
      */
     #[Groups([self::GROUP_ADMIN_READ_SINGLE])]
     public array $lines = [];

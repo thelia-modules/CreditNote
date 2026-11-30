@@ -182,7 +182,7 @@ final class CreditNoteOrderCeilingTest extends IntegrationTestCase
             $this->fixture->creditNote($customer, $order, 'proposed')->save();
             self::fail('a third unit of a line of two was refunded');
         } catch (CreditNoteLineExceedsOrderException $exception) {
-            self::assertSame([2, 2, 1], [$exception->held, $exception->refunded, $exception->asked]);
+            self::assertSame([2.0, 2.0, 1.0], [$exception->held, $exception->refunded, $exception->asked]);
         }
 
         // Nor by changing a credit note that exists.
@@ -193,7 +193,7 @@ final class CreditNoteOrderCeilingTest extends IntegrationTestCase
             $second->save();
             self::fail('a credit note was changed to refund a unit the order no longer has');
         } catch (CreditNoteLineExceedsOrderException $exception) {
-            self::assertSame([2, 1, 2], [$exception->held, $exception->refunded, $exception->asked]);
+            self::assertSame([2.0, 1.0, 2.0], [$exception->held, $exception->refunded, $exception->asked]);
         }
 
         self::assertSame(3, CreditNoteQuery::create()->filterByOrderId($order->getId())->count());

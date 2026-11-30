@@ -90,6 +90,7 @@ final class CreditNoteHookPresenter
                 continue;
             }
             $creditNote = $detail->getCreditNote();
+            $orderProduct = $detail->getOrderProduct();
             $status = $creditNote?->getCreditNoteStatus();
 
             $rows[] = [
@@ -98,6 +99,8 @@ final class CreditNoteHookPresenter
                 'status_title' => $status?->setLocale($locale)->getTitle() ?? '',
                 'status_color' => BadgeColor::css($status?->getColor()),
                 'quantity' => $detail->getQuantity(),
+                'quantity_decimals' => (int) $orderProduct?->getQuantityDecimals(),
+                'unit_code' => $orderProduct?->getUnitCode(),
             ];
         }
 
