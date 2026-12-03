@@ -5,6 +5,7 @@
 - `credit-note-detail` loop: new `QUANTITY_DECIMALS` and `UNIT_CODE`, read from the order line, for a template to write the quantity with the `format_quantity` filter of Thelia. 0 and null on a line without order line (a free amount, the postage). `QUANTITY` is a float.
 - A line of an order is refunded once, counted in its unit: 1 kg then 0.25 kg of a line of 1.25 kg pass, 0.01 kg more is refused. The message gives the quantities with their decimals and their unit, in the language of the back-office.
 - API: `quantity` of a line is a number (`1.25`) on `POST /api/admin/credit_notes` and on the lines read back. A quantity with more decimals than the line was sold with is refused (422).
+- A quantity with more decimals than the line was sold with (0.333 kg of a line sold to the hundredth) is refused when the credit note is saved, whoever writes it: the back-office says so in a message and keeps the credit note as it was. The document prints the decimals of the line, so it would have shown 0.33 kg for a total computed on 0.333.
 
 # 5.0.0
 

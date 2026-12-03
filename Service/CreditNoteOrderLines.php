@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace CreditNote\Service;
 
 use CreditNote\Exception\CreditNoteLineExceedsOrderException;
+use CreditNote\Exception\CreditNoteLineTooPreciseException;
 use CreditNote\Model\CreditNote;
 use CreditNote\Model\Map\CreditNoteTableMap;
 use Propel\Runtime\Propel;
@@ -22,6 +23,7 @@ final readonly class CreditNoteOrderLines
 
     /**
      * @throws CreditNoteLineExceedsOrderException
+     * @throws CreditNoteLineTooPreciseException   when a line is refunded with more decimals than it was sold with
      */
     public function assertWithinOrder(CreditNote $creditNote): void
     {
@@ -41,8 +43,23 @@ final readonly class CreditNoteOrderLines
                 continue;
             }
 
-            $asked[(int) $orderProductId] = ($asked[(int) $orderProductId] ?? 0.0) + (float) $creditNoteDetail->getQuantity();
-            $lines[(int) $orderProductId] = $creditNoteDetail->getOrderProduct();
+            $line = $creditNoteDetail->getOrderProduct();
+            $quantity = (float) $creditNoteDetail->getQuantity();
+
+            // The document prints the decimals of the line: 0.333 kg would read 0.33 kg on a
+            // total computed on 0.333.
+            if (!QuantityScale::fits($quantity, (int) $line->getQuantityDecimals())) {
+                throw new CreditNoteLineTooPreciseException(
+                    (string) $order->getRef(),
+                    (string) $line->getTitle(),
+                    $quantity,
+                    (int) $line->getQuantityDecimals(),
+                    $line->getUnitCode(),
+                );
+            }
+
+            $asked[(int) $orderProductId] = ($asked[(int) $orderProductId] ?? 0.0) + $quantity;
+            $lines[(int) $orderProductId] = $line;
         }
 
         if ([] === $asked) {
