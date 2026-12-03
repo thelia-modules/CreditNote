@@ -147,6 +147,65 @@ final class CreditNoteQuantitySoldByMeasureTest extends BackOfficeRouteTestCase
         self::assertSame(['La ligne « Violet » de la commande '.$order->getRef().' compte 1,25 kg : 1,00 kg déjà remboursé par ses avoirs, 0,50 kg demandé.'], $errors);
     }
 
+    #[Test]
+    public function theBackOfficeRefusesAQuantityMorePreciseThanTheLine(): void
+    {
+        $lang = LangQuery::create()->findOneByLocale('fr_FR');
+
+        if (null === $lang || !$lang->getActive()) {
+            self::markTestSkipped('French is not active in the test database.');
+        }
+
+        $order = $this->fixture->paidOrderSoldByMeasure($this->fixture->customer());
+        $this->loginSuperAdmin($lang);
+
+        // The document prints the two decimals of the line: 0.33 kg for a total on 0.333 kg.
+        $errors = $this->requestAndReadErrors('POST', '/admin/credit-note/create', $this->creationOf($order, [
+            'order_product_quantity' => [$this->lineOf($order) => '0.333'],
+        ]));
+
+        self::assertTrue($this->client->getResponse()->isRedirection(), (string) $this->client->getResponse()->getContent());
+        self::assertSame(['La ligne « Violet » de la commande '.$order->getRef().' se rembourse par pas de 0,01 kg : 0,333 kg demandé.'], $errors);
+        self::assertSame(0, CreditNoteQuery::create()->filterByOrderId($order->getId())->count());
+    }
+
+    #[Test]
+    public function theBackOfficeKeepsTheQuantityOfACreditNoteChangedToAMorePreciseOne(): void
+    {
+        $customer = $this->fixture->customer();
+        $order = $this->fixture->paidOrderSoldByMeasure($customer);
+        $creditNote = $this->fixture->creditNote($customer, $order, 'proposed', 0.5);
+        $creditNote->save();
+        $this->loginSuperAdmin();
+
+        $errors = $this->requestAndReadErrors('POST', \sprintf('/admin/credit-note/%d/_update', $creditNote->getId()), $this->creationOf($order, [
+            'action' => 'update',
+            'order_product_quantity' => [$this->lineOf($order) => '0.505'],
+        ]));
+
+        self::assertCount(1, $errors);
+        self::assertStringContainsString('is refunded by steps of 0.01 kg: 0.505 kg asked', $errors[0]);
+        // Read from the table: the pooled detail holds what the refused form put in it.
+        $stored = $this->getPropelConnection()->prepare('SELECT `quantity` FROM `credit_note_detail` WHERE `credit_note_id` = :id');
+        $stored->execute([':id' => $creditNote->getId()]);
+        self::assertSame([0.5], array_map('floatval', $stored->fetchAll(\PDO::FETCH_COLUMN)));
+    }
+
+    #[Test]
+    public function theBackOfficeRefusesAFractionOfALineSoldByThePiece(): void
+    {
+        $order = $this->fixture->paidOrder($this->fixture->customer());
+        $this->loginSuperAdmin();
+
+        $errors = $this->requestAndReadErrors('POST', '/admin/credit-note/create', $this->creationOf($order, [
+            'order_product_quantity' => [$this->lineOf($order) => '0.5'],
+        ]));
+
+        self::assertCount(1, $errors);
+        self::assertStringContainsString('is refunded by steps of 1: 0.5 asked', $errors[0]);
+        self::assertSame(0, CreditNoteQuery::create()->filterByOrderId($order->getId())->count());
+    }
+
     protected function tearDown(): void
     {
         CreditNote::setConfigValue(CreditNote::CONFIG_KEY_ORDER_CEILING, 1);

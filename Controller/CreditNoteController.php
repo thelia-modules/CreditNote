@@ -25,6 +25,7 @@ use CreditNote\Service\CreditNotePdfRenderer;
 use CreditNote\Exception\CreditNoteCreationException;
 use CreditNote\Exception\CreditNoteExceedsOrderException;
 use CreditNote\Exception\CreditNoteLineExceedsOrderException;
+use CreditNote\Exception\CreditNoteLineTooPreciseException;
 use CreditNote\Exception\CreditNoteInvoiceAddressMissingException;
 use Thelia\Model\ConfigQuery;
 use CreditNote\Model\Base\CreditNoteStatusQuery;
@@ -55,6 +56,7 @@ use Thelia\Core\Security\SecurityContext;
 use Thelia\Core\Template\ParserContext;
 use Thelia\Core\Translation\Translator;
 use Thelia\Domain\Catalog\Quantity\QuantityFormatter;
+use Thelia\Domain\Catalog\Quantity\QuantityScale;
 use Thelia\Domain\Catalog\Quantity\UnitCode;
 use Thelia\Exception\TheliaProcessException;
 use Thelia\Form\Exception\FormValidationException;
@@ -222,6 +224,9 @@ class CreditNoteController extends BaseAdminController
         } catch (CreditNoteLineExceedsOrderException $e) {
             $con->rollBack();
             $request->getSession()->getFlashBag()->add('danger', $this->lineExceedsOrderMessage($request, $e));
+        } catch (CreditNoteLineTooPreciseException $e) {
+            $con->rollBack();
+            $request->getSession()->getFlashBag()->add('danger', $this->lineTooPreciseMessage($request, $e));
         } catch (\Exception $e) {
             $con->rollBack();
             throw $e;
@@ -293,6 +298,9 @@ class CreditNoteController extends BaseAdminController
         } catch (CreditNoteLineExceedsOrderException $e) {
             $con->rollBack();
             $request->getSession()->getFlashBag()->add('danger', $this->lineExceedsOrderMessage($request, $e));
+        } catch (CreditNoteLineTooPreciseException $e) {
+            $con->rollBack();
+            $request->getSession()->getFlashBag()->add('danger', $this->lineTooPreciseMessage($request, $e));
         } catch (\Exception $e) {
             $con->rollBack();
             throw $e;
@@ -541,6 +549,33 @@ class CreditNoteController extends BaseAdminController
                 '%held%' => $quantity($exception->held),
                 '%refunded%' => $quantity($exception->refunded),
                 '%asked%' => $quantity($exception->asked),
+            ],
+            CreditNoteModule::DOMAIN_MESSAGE
+        );
+    }
+
+    /**
+     * The step is written as the order sold the line, "0,01 kg"; the quantity asked keeps the
+     * decimals it was typed with, "0,333 kg", up to the three a quantity is written with.
+     */
+    private function lineTooPreciseMessage(Request $request, CreditNoteLineTooPreciseException $exception): string
+    {
+        $formatter = new QuantityFormatter();
+        $decimals = $exception->quantityDecimals;
+        $unitCode = QuantityScale::isSoldByMeasure($decimals) ? UnitCode::tryFrom((string) $exception->unitCode) : null;
+        $askedDecimals = $decimals + 1;
+
+        while ($askedDecimals < QuantityScale::MAXIMUM_DECIMALS && !QuantityScale::fits($exception->asked, $askedDecimals)) {
+            ++$askedDecimals;
+        }
+
+        return $this->getTranslator()->trans(
+            'The line "%line%" of order %order% is refunded by steps of %step%: %asked% asked.',
+            [
+                '%line%' => $exception->lineTitle,
+                '%order%' => $exception->orderRef,
+                '%step%' => $formatter->format(QuantityScale::unscaled(1, $decimals), $decimals, $unitCode, $request->getLocale()),
+                '%asked%' => $formatter->format($exception->asked, $askedDecimals, $unitCode, $request->getLocale()),
             ],
             CreditNoteModule::DOMAIN_MESSAGE
         );

@@ -11,6 +11,7 @@ use CreditNote\Api\Resource\CreditNote as CreditNoteResource;
 use CreditNote\Exception\CreditNoteCreationException;
 use CreditNote\Exception\CreditNoteExceedsOrderException;
 use CreditNote\Exception\CreditNoteLineExceedsOrderException;
+use CreditNote\Exception\CreditNoteLineTooPreciseException;
 use CreditNote\Service\CreditNoteCreator;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
@@ -65,7 +66,7 @@ final readonly class CreditNoteAdminCreateProcessor implements ProcessorInterfac
                 $data->comment,
                 (int) $administrator->getId(),
             );
-        } catch (CreditNoteCreationException|CreditNoteLineExceedsOrderException $exception) {
+        } catch (CreditNoteCreationException|CreditNoteLineExceedsOrderException|CreditNoteLineTooPreciseException $exception) {
             throw new UnprocessableEntityHttpException($exception->getMessage(), $exception);
         } catch (CreditNoteExceedsOrderException $exception) {
             throw new UnprocessableEntityHttpException(
