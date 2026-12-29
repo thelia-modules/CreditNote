@@ -1,3 +1,12 @@
+# 5.1.1
+
+- The document of a credit note on an order placed on a sale unit prints the name, the address and the identifiers of that unit, as the invoice does. It used to print those of the national shop.
+- A credit note totals the lines of an order with the rounding rule of the order. With the "sum of roundings" mode, a full refund could be refused for one cent (29.95 asked on an order of 29.94) or give back less than what was paid (19.98 on 20.00).
+- A full refund takes the discount of the order without its tax off the untaxed total: the credit note prints the tax of the invoice. The discount never exceeds the goods of the order.
+- A full refund gives the postage back on one line for each rate it was taxed at, instead of one line at an average rate the sales journal could not file. Turning a proposed credit note into a full refund from the back-office adds the postage; it was left out.
+- Giving back in two credit notes the two halves of a line sold by measure no longer goes past what was paid. The two halves of a line of 37.05 both came to 18.53, and the second one now gives the cent back.
+- API: a line of a discounted order is refunded less its share of the discount of the order (94.08 for a line of 117.60 with 20% off). **An integration that took the discount off by itself has to stop doing so.** The back-office form does not change: the merchant types the discount of a partial refund.
+
 # 5.1.0
 
 - **The module needs Thelia 3.4**, the version that sells by measure. A credit note refunds a line sold by measure as the order sold it: 1.25 kg, not 1. The quantity of a credit note line is kept with its decimals (`credit_note_detail.quantity` becomes a `DOUBLE`, `Config/Update/sql/5.1.0.sql`); it used to be cut to a whole number, so the total of the credit note was wrong and a line of less than one unit (0.5 kg) was left out of it without a word.

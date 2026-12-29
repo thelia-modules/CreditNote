@@ -273,6 +273,10 @@ administration log.
   made from an order (`CreditNoteOrderRules`).
 - **Amounts to the cent.** Balances, uses and the ceiling are compared in cents, as integers,
   with no tolerance, each amount rounded to the cent once and the same way.
+  Each partial credit note rounds its own lines, so one that goes past what is left of the order
+  because of this rounding gives the cents back. The opposite case is not made up: when a
+  discounted order is returned unit by unit, up to 4 cents can stay unrefunded. The credit notes
+  never give back more than what was paid.
 - **One order for the locks.** Credit notes are locked in the order they are spent in, when an
   order is paid and when its payment is given back: a payment and a cancellation that touch the
   same credit notes never wait on each other.
