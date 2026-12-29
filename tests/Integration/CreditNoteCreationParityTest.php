@@ -38,6 +38,8 @@ final class CreditNoteCreationParityTest extends BackOfficeRouteTestCase
         self::assertSame($form, $api);
         // 2 x 117.60 of goods + 9.90 of postage - 5.00 of discount.
         self::assertSame('240.100000', $api['totalPriceWithTax']);
+        // 2 x 98.00 of goods + 8.25 of postage - 4.17 of discount, 5.00 without its tax.
+        self::assertSame('200.080000', $api['totalPrice']);
         self::assertSame(['product', 'shipping'], array_column($api['lines'], 'type'));
     }
 

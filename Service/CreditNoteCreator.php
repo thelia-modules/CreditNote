@@ -94,8 +94,12 @@ final readonly class CreditNoteCreator
             throw new CreditNoteCreationException('The credit note refunds nothing: give at least one line of the order with a quantity.');
         }
 
-        $discount = $fullRefund ? $this->rules->fullRefundDiscount($order) : '0.000000';
-        $creditNote->setDiscountWithoutTax($discount)->setDiscountWithTax($discount);
+        if ($fullRefund) {
+            $this->rules->setFullRefundDiscount($creditNote, $order);
+        } else {
+            $creditNote->setDiscountWithoutTax('0.000000')->setDiscountWithTax('0.000000');
+        }
+
         $this->rules->setTotals($creditNote);
 
         $comment = trim((string) $comment);

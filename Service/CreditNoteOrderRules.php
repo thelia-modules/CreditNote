@@ -70,10 +70,30 @@ final readonly class CreditNoteOrderRules
             ->setPriceWithTax(\sprintf('%.6F', $postage));
     }
 
-    /** The discount a full refund takes back, without and with tax alike: the one of the order. */
+    /**
+     * The discount with tax a full refund takes back: the one of the order, never more than its
+     * goods, since the total of an order does not go below its postage.
+     */
     public function fullRefundDiscount(Order $order): string
     {
-        return \sprintf('%.6F', (float) $order->getDiscount());
+        $goodsTax = 0;
+
+        return \sprintf('%.6F', min((float) $order->getDiscount(), $order->getTotalAmount($goodsTax, false, false)));
+    }
+
+    /**
+     * Sets it on the credit note, with and without tax: without tax, what the invoice took off
+     * the untaxed total of the order.
+     */
+    public function setFullRefundDiscount(CreditNote $creditNote, Order $order): void
+    {
+        $goodsTax = 0;
+        $goods = $order->getTotalAmount($goodsTax, false, false);
+        $withoutTax = (float) $order->getDiscount() < $goods ? $order->getUntaxedDiscount() : $goods - $goodsTax;
+
+        $creditNote
+            ->setDiscountWithoutTax(\sprintf('%.6F', $withoutTax))
+            ->setDiscountWithTax($this->fullRefundDiscount($order));
     }
 
     /**

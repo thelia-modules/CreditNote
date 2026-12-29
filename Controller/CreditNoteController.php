@@ -648,9 +648,7 @@ class CreditNoteController extends BaseAdminController
         $discountWithTax = $formValidate->get('discount_with_tax')->getData();
 
         if (null !== $creditNote->getOrder() && $creditNote->getCreditNoteType()->getCode() === CreditNoteHelper::TYPE_ORDER_FULL_REFUND) {
-            $discount = (new CreditNoteOrderRules())->fullRefundDiscount($creditNote->getOrder());
-            $creditNote->setDiscountWithoutTax($discount);
-            $creditNote->setDiscountWithTax($discount);
+            (new CreditNoteOrderRules())->setFullRefundDiscount($creditNote, $creditNote->getOrder());
         } elseif (null !== $discountWithoutTax && null !== $discountWithTax) {
             $creditNote->setDiscountWithoutTax($discountWithoutTax);
             $creditNote->setDiscountWithTax($discountWithTax);

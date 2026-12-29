@@ -73,6 +73,34 @@ final class CreditNoteOrderAmountsTest extends IntegrationTestCase
         $this->assertGivesBackTheOrder($order, $creditNote);
     }
 
+    #[Test]
+    public function aFullRefundOfADiscountedOrderGivesBackTheTaxOfItsInvoice(): void
+    {
+        $order = $this->fixture->paidOrderWithLines($this->fixture->customer(), [['price' => '100.000000', 'taxes' => ['20' => '20.000000']]]);
+        $order->setDiscount('12.000000')->save();
+
+        $creditNote = $this->fullRefundOf($order);
+
+        self::assertSame('10.000000', $creditNote->getDiscountWithoutTax());
+        self::assertSame('12.000000', $creditNote->getDiscountWithTax());
+        self::assertSame('90.000000', $creditNote->getTotalPrice());
+        self::assertSame('108.000000', $creditNote->getTotalPriceWithTax());
+        $this->assertGivesBackTheOrder($order, $creditNote);
+    }
+
+    #[Test]
+    public function aFullRefundNeverTakesMoreDiscountThanTheGoodsOfTheOrder(): void
+    {
+        $order = $this->fixture->paidOrderWithLines($this->fixture->customer(), [['price' => '100.000000', 'taxes' => ['20' => '20.000000']]]);
+        $order->setPostage('6.000000')->setPostageTax('1.000000')->setDiscount('130.000000')->save();
+
+        $creditNote = $this->fullRefundOf($order);
+
+        self::assertSame('5.000000', $creditNote->getTotalPrice());
+        self::assertSame('6.000000', $creditNote->getTotalPriceWithTax(), 'the postage the customer paid');
+        self::assertEqualsWithDelta($order->getTotalAmount(), (float) $creditNote->getTotalPriceWithTax(), 0.0001);
+    }
+
     private function fullRefundOf(Order $order): CreditNoteModel
     {
         return $this->getService(CreditNoteCreator::class)->fromOrder($order->getId(), 'order_full_refund', []);
