@@ -118,13 +118,17 @@ final readonly class CreditNoteOrderRules
      */
     public function setFullRefundDiscount(CreditNote $creditNote, Order $order): void
     {
+        $creditNote
+            ->setDiscountWithoutTax(\sprintf('%.6F', $this->fullRefundDiscountWithoutTax($order)))
+            ->setDiscountWithTax($this->fullRefundDiscount($order));
+    }
+
+    private function fullRefundDiscountWithoutTax(Order $order): float
+    {
         $goodsTax = 0;
         $goods = $order->getTotalAmount($goodsTax, false, false);
-        $withoutTax = (float) $order->getDiscount() < $goods ? $order->getUntaxedDiscount() : $goods - $goodsTax;
 
-        $creditNote
-            ->setDiscountWithoutTax(\sprintf('%.6F', $withoutTax))
-            ->setDiscountWithTax($this->fullRefundDiscount($order));
+        return (float) $order->getDiscount() < $goods ? $order->getUntaxedDiscount() : $goods - $goodsTax;
     }
 
     /**
@@ -156,8 +160,19 @@ final readonly class CreditNoteOrderRules
             ->setDiscountWithTax(\sprintf('%.6F', $discount));
     }
 
-    /** With tax, discounts taken off; a refused credit note gives nothing back. */
     private function linesGivenBackByOthers(CreditNote $creditNote, Order $order): float
+    {
+        $givenBack = 0.0;
+
+        foreach ($this->others($creditNote, $order) as $other) {
+            $givenBack += $this->linesGivenBackBy($other)[1];
+        }
+
+        return $givenBack;
+    }
+
+    /** A refused credit note gives nothing back. */
+    private function others(CreditNote $creditNote, Order $order): iterable
     {
         $others = CreditNoteQuery::create()
             ->filterByOrderId($order->getId())
@@ -169,13 +184,92 @@ final readonly class CreditNoteOrderRules
             $others->filterById($creditNote->getId(), Criteria::NOT_EQUAL);
         }
 
-        $givenBack = 0.0;
+        return $others->find();
+    }
 
-        foreach ($others->find() as $other) {
-            $givenBack += max(0.0, $this->orderLinesTotals($other)[1] - (float) $other->getDiscountWithTax());
+    /**
+     * What a saved credit note gave back on the lines of the order, discounts taken off: its
+     * totals less its free amounts. Read from the totals rather than from the lines, which
+     * do not say whether it left a rounded cent aside.
+     *
+     * @return array{float, float} without and with tax
+     */
+    private function linesGivenBackBy(CreditNote $creditNote): array
+    {
+        [$freeWithoutTax, $freeWithTax] = $this->freeAmountsTotals($creditNote);
+
+        return [
+            max(0.0, (float) $creditNote->getTotalPrice() - $freeWithoutTax),
+            max(0.0, (float) $creditNote->getTotalPriceWithTax() - $freeWithTax),
+        ];
+    }
+
+    /**
+     * The amounts that are no line of the order: postage, free amounts.
+     *
+     * @return array{float, float} without and with tax
+     */
+    private function freeAmountsTotals(CreditNote $creditNote): array
+    {
+        $withoutTax = 0.0;
+        $withTax = 0.0;
+
+        foreach ($creditNote->getCreditNoteDetails() as $creditNoteDetail) {
+            if (!$this->refundsAnOrderLine($creditNote, $creditNoteDetail)) {
+                $withoutTax += Cents::of((float) $creditNoteDetail->getPrice() * (float) $creditNoteDetail->getQuantity()) / 100;
+                $withTax += Cents::of((float) $creditNoteDetail->getPriceWithTax() * (float) $creditNoteDetail->getQuantity()) / 100;
+            }
         }
 
-        return $givenBack;
+        return [$withoutTax, $withTax];
+    }
+
+    /**
+     * Each partial credit note rounds its own lines: two halves of 37.05 both come to 18.53.
+     * The one that goes past what is left of the order gives the cents back. Each of the other
+     * credit notes explains one cent at most: a wider gap is left as it is, for the ceiling
+     * of the order to refuse.
+     *
+     * @return array{float, float} without and with tax
+     */
+    private function withoutRoundingExcess(CreditNote $creditNote, float $withoutTax, float $withTax): array
+    {
+        $order = $creditNote->getOrder();
+
+        if (null === $order || $this->givesBackEveryLine($creditNote)) {
+            return [$withoutTax, $withTax];
+        }
+
+        $goodsTax = 0;
+        $goods = $order->getTotalAmount($goodsTax, false, false);
+        $leftWithoutTax = $goods - $goodsTax;
+        $leftWithTax = $goods;
+
+        if ((float) $order->getDiscount() > 0) {
+            $leftWithoutTax -= $this->fullRefundDiscountWithoutTax($order);
+            $leftWithTax -= (float) $this->fullRefundDiscount($order);
+        }
+
+        $roundings = 0;
+
+        foreach ($this->others($creditNote, $order) as $other) {
+            [$givenWithoutTax, $givenWithTax] = $this->linesGivenBackBy($other);
+            $leftWithoutTax -= $givenWithoutTax;
+            $leftWithTax -= $givenWithTax;
+            ++$roundings;
+        }
+
+        return [
+            self::cappedToWhatIsLeft($withoutTax, $leftWithoutTax, $roundings),
+            self::cappedToWhatIsLeft($withTax, $leftWithTax, $roundings),
+        ];
+    }
+
+    private static function cappedToWhatIsLeft(float $amount, float $left, int $roundings): float
+    {
+        $excess = Cents::of($amount) - Cents::of($left);
+
+        return Cents::of($left) > 0 && $excess > 0 && $excess <= $roundings ? MoneyRounding::toTheCent($left) : $amount;
     }
 
     /**
@@ -184,17 +278,16 @@ final readonly class CreditNoteOrderRules
      */
     public function setTotals(CreditNote $creditNote): void
     {
-        [$totalPrice, $totalPriceWithTax] = $this->orderLinesTotals($creditNote);
+        [$linesPrice, $linesPriceWithTax] = $this->orderLinesTotals($creditNote);
+        [$linesPrice, $linesPriceWithTax] = $this->withoutRoundingExcess(
+            $creditNote,
+            $linesPrice - (float) $creditNote->getDiscountWithoutTax(),
+            $linesPriceWithTax - (float) $creditNote->getDiscountWithTax(),
+        );
+        [$freePrice, $freePriceWithTax] = $this->freeAmountsTotals($creditNote);
 
-        foreach ($creditNote->getCreditNoteDetails() as $creditNoteDetail) {
-            if (!$this->refundsAnOrderLine($creditNote, $creditNoteDetail)) {
-                $totalPrice += Cents::of((float) $creditNoteDetail->getPrice() * (float) $creditNoteDetail->getQuantity()) / 100;
-                $totalPriceWithTax += Cents::of((float) $creditNoteDetail->getPriceWithTax() * (float) $creditNoteDetail->getQuantity()) / 100;
-            }
-        }
-
-        $creditNote->setTotalPrice(self::decimal($totalPrice - (float) $creditNote->getDiscountWithoutTax()));
-        $creditNote->setTotalPriceWithTax(self::decimal($totalPriceWithTax - (float) $creditNote->getDiscountWithTax()));
+        $creditNote->setTotalPrice(self::decimal($linesPrice + $freePrice));
+        $creditNote->setTotalPriceWithTax(self::decimal($linesPriceWithTax + $freePriceWithTax));
     }
 
     /**

@@ -160,6 +160,45 @@ final class CreditNoteOrderAmountsTest extends IntegrationTestCase
         self::assertSame('70.560000', $creditNote->getTotalPriceWithTax(), '188.16 paid, 117.60 already given back');
     }
 
+    /**
+     * @return iterable<string, array{string, array<string, string>, string, list<string>, list<string>}>
+     */
+    public static function measuredHalves(): iterable
+    {
+        yield 'without tax' => ['14.820000', [], '0', ['18.530000', '18.520000'], ['18.530000', '18.520000']];
+        yield 'with tax' => ['12.350000', ['20' => '2.470000'], '0', ['18.530000', '18.520000'], ['15.440000', '15.440000']];
+        yield 'discounted' => ['14.820000', [], '1.000000', ['18.030000', '18.020000'], ['18.030000', '18.020000']];
+    }
+
+    /**
+     * Half of 37.05 is 18.525: the two halves cannot both round up.
+     *
+     * @param array<string, string> $taxes
+     * @param list<string>          $withTax
+     * @param list<string>          $withoutTax
+     */
+    #[Test]
+    #[DataProvider('measuredHalves')]
+    public function twoHalvesOfAMeasuredLineGiveBackWhatWasPaidAndNoMore(string $price, array $taxes, string $discount, array $withTax, array $withoutTax): void
+    {
+        ConfigQuery::write('order_rounding_mode', (string) ConfigQuery::ROUNDING_MODE_SUM_OF_ROUNDINGS);
+        $order = $this->fixture->paidOrderWithLines($this->fixture->customer(), [['price' => $price, 'taxes' => $taxes, 'quantity' => 2.5, 'decimals' => 2]]);
+        $order->setDiscount($discount)->save();
+        $line = $order->getOrderProducts()->getFirst()->getId();
+
+        $first = $this->refundOf($order, [$line => 1.25]);
+        $second = $this->refundOf($order, [$line => 1.25]);
+
+        self::assertSame($withTax, [$first->getTotalPriceWithTax(), $second->getTotalPriceWithTax()]);
+        self::assertSame($withoutTax, [$first->getTotalPrice(), $second->getTotalPrice()]);
+
+        // Written again, the first one keeps its amount: the cent stays on the second.
+        (new CreditNoteOrderRules())->setTotals($first);
+        self::assertSame($withTax[0], $first->getTotalPriceWithTax());
+        (new CreditNoteOrderRules())->setTotals($second);
+        self::assertSame($withTax[1], $second->getTotalPriceWithTax());
+    }
+
     #[Test]
     public function aFullRefundGivesThePostageBackAtEachOfTheRatesItWasTaxedAt(): void
     {
