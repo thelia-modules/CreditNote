@@ -948,10 +948,6 @@ class CreditNoteController extends BaseAdminController
             }
         }
 
-        if (null !== $creditNote->getOrder() && $creditNote->getCreditNoteType()->getCode() === CreditNoteHelper::TYPE_ORDER_FULL_REFUND) {
-            (new CreditNoteOrderRules())->putShippingLine($creditNote, $creditNote->getOrder());
-        }
-
         if ('refresh' === $action || $action === 'update') {
             foreach ($creditNote->getCreditNoteDetails() as $creditNoteDetail) {
                 $find = false;
@@ -967,6 +963,11 @@ class CreditNoteController extends BaseAdminController
                     }
                 }
             }
+        }
+
+        // Once the lines the form no longer holds are gone: the postage just added is not in the form.
+        if (null !== $creditNote->getOrder() && $creditNote->getCreditNoteType()->getCode() === CreditNoteHelper::TYPE_ORDER_FULL_REFUND) {
+            (new CreditNoteOrderRules())->putShippingLine($creditNote, $creditNote->getOrder());
         }
 
         return $this;

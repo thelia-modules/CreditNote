@@ -12,8 +12,8 @@ use Thelia\Model\Order;
 
 /**
  * What a credit note takes from its order, whoever writes it: the back-office form and the API
- * apply the same rules. The order must be invoiced; a full refund gives the postage back on a
- * line of its own and takes the discount of the order; the totals are the lines, rounded as the
+ * apply the same rules. The order must be invoiced; a full refund gives the postage back on
+ * lines of its own and takes the discount of the order; the totals are the lines, rounded as the
  * order rounded them, minus the discount.
  */
 final readonly class CreditNoteOrderRules
@@ -34,40 +34,68 @@ final readonly class CreditNoteOrderRules
     }
 
     /**
-     * The postage line of a full refund: added, brought back to the postage of the order when
-     * the credit note already has one, removed when the order has no postage.
+     * The postage of a full refund, on one line for each rate it was taxed at: the lines the
+     * credit note already has are brought back to the postage of the order, the missing ones
+     * added, the others removed.
      */
     public function putShippingLine(CreditNote $creditNote, Order $order): void
     {
-        $postage = (float) $order->getPostage();
-        $shippingLine = null;
+        $shippingLines = [];
 
         foreach ($creditNote->getCreditNoteDetails() as $creditNoteDetail) {
-            if (self::SHIPPING !== $creditNoteDetail->getType()) {
-                continue;
+            if (self::SHIPPING === $creditNoteDetail->getType()) {
+                $shippingLines[] = $creditNoteDetail;
             }
-
-            if ($postage <= 0) {
-                $creditNote->removeCreditNoteDetail($creditNoteDetail);
-
-                continue;
-            }
-
-            $shippingLine = $creditNoteDetail;
         }
+
+        foreach ($this->postageShares($order) as [$withoutTax, $withTax]) {
+            $shippingLine = array_shift($shippingLines);
+
+            if (null === $shippingLine) {
+                $shippingLine = (new CreditNoteDetail())->setQuantity(1)->setTitle(self::SHIPPING_TITLE)->setType(self::SHIPPING);
+                $creditNote->addCreditNoteDetail($shippingLine);
+            }
+
+            $shippingLine
+                ->setPrice(\sprintf('%.6F', $withoutTax))
+                ->setPriceWithTax(\sprintf('%.6F', $withTax));
+        }
+
+        foreach ($shippingLines as $shippingLine) {
+            $creditNote->removeCreditNoteDetail($shippingLine);
+        }
+    }
+
+    /**
+     * The postage as the order froze it, share by share. The shares that no longer make the
+     * postage of the order (it was changed since) are left aside for its total.
+     *
+     * @return list<array{float, float}> without and with tax
+     */
+    private function postageShares(Order $order): array
+    {
+        $postage = (float) $order->getPostage();
+        $postageTax = (float) $order->getPostageTax();
 
         if ($postage <= 0) {
-            return;
+            return [];
         }
 
-        if (null === $shippingLine) {
-            $shippingLine = (new CreditNoteDetail())->setQuantity(1)->setTitle(self::SHIPPING_TITLE)->setType(self::SHIPPING);
-            $creditNote->addCreditNoteDetail($shippingLine);
+        $shares = [];
+
+        foreach ($order->getOrderPostageTaxes() as $share) {
+            $withoutTax = (float) $share->getUntaxedAmount();
+            $withTax = $withoutTax + (float) $share->getAmount();
+
+            if ($withTax > 0) {
+                $shares[] = [$withoutTax, $withTax];
+            }
         }
 
-        $shippingLine
-            ->setPrice(\sprintf('%.6F', $postage - (float) $order->getPostageTax()))
-            ->setPriceWithTax(\sprintf('%.6F', $postage));
+        $sharesTheOrder = Cents::of(array_sum(array_column($shares, 0))) === Cents::of($postage - $postageTax)
+            && Cents::of(array_sum(array_column($shares, 1))) === Cents::of($postage);
+
+        return $sharesTheOrder ? $shares : [[$postage - $postageTax, $postage]];
     }
 
     /**

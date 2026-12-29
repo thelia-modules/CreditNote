@@ -13,6 +13,7 @@ use Propel\Runtime\Connection\ConnectionInterface;
 use Thelia\Model\Customer;
 use Thelia\Model\ModuleConfigQuery;
 use Thelia\Model\Order;
+use Thelia\Model\OrderPostageTax;
 use Thelia\Model\OrderProduct;
 use Thelia\Model\OrderProductTax;
 use Thelia\Model\OrderStatus;
@@ -128,6 +129,31 @@ final class CreditNoteFixture
         $order->clearOrderProducts();
 
         return $order;
+    }
+
+    /**
+     * Writes the postage of the order as shared between the rates of its lines.
+     *
+     * @param array<string, array{string, string}> $shares the amount without tax and the tax, by rate
+     */
+    public function sharePostage(Order $order, array $shares): void
+    {
+        $withoutTax = 0.0;
+        $tax = 0.0;
+
+        foreach ($shares as $rate => [$shareWithoutTax, $shareTax]) {
+            (new OrderPostageTax())
+                ->setOrderId($order->getId())
+                ->setTitle('VAT '.$rate.'%')
+                ->setUntaxedAmount($shareWithoutTax)
+                ->setAmount($shareTax)
+                ->save($this->connection);
+            $withoutTax += (float) $shareWithoutTax;
+            $tax += (float) $shareTax;
+        }
+
+        $order->setPostage(\sprintf('%.6F', $withoutTax + $tax))->setPostageTax(\sprintf('%.6F', $tax))->save($this->connection);
+        $order->clearOrderPostageTaxes();
     }
 
     public function address(Customer $customer): CreditNoteAddress

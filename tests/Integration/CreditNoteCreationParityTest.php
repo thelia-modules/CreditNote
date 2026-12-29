@@ -44,6 +44,30 @@ final class CreditNoteCreationParityTest extends BackOfficeRouteTestCase
     }
 
     #[Test]
+    public function aProposedCreditNoteTurnedIntoAFullRefundTakesThePostageAtEachOfItsRates(): void
+    {
+        $customer = $this->fixture->customer();
+        $order = $this->fixture->paidOrder($customer);
+        $this->fixture->sharePostage($order, ['20' => ['5.000000', '1.000000'], '5.5' => ['5.000000', '0.280000']]);
+        $creditNote = $this->fixture->creditNote($customer, $order);
+        $creditNote->save();
+        $this->loginSuperAdmin();
+        $asFullRefund = ['type_id' => CreditNoteTypeQuery::create()->findOneByCode('order_full_refund')->getId()];
+
+        // The modal is drawn again when the type changes: it shows the postage before anything is saved.
+        $this->client->request('POST', \sprintf('/admin/credit-note/%d', $creditNote->getId()), $this->creationOf($order, ['action' => 'refresh'] + $asFullRefund));
+        self::assertSame(2, substr_count((string) $this->client->getResponse()->getContent(), 'value="Frais de port"'));
+
+        $this->client->request('POST', \sprintf('/admin/credit-note/%d/_update', $creditNote->getId()), $this->creationOf($order, ['action' => 'update'] + $asFullRefund));
+        self::assertTrue($this->client->getResponse()->isRedirection(), (string) $this->client->getResponse()->getContent());
+
+        $shape = $this->shapeOf($order->getId());
+        self::assertSame(['product', 'shipping', 'shipping'], array_column($shape['lines'], 'type'));
+        // 2 x 117.60 of goods + 11.28 of postage.
+        self::assertSame('246.480000', $shape['totalPriceWithTax']);
+    }
+
+    #[Test]
     public function anOrderNeverInvoicedIsRefusedByTheBackOfficeAsByTheApi(): void
     {
         $order = $this->fixture->paidOrder($this->fixture->customer());

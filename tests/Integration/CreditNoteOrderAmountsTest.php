@@ -7,6 +7,7 @@ namespace CreditNote\Tests\Integration;
 use CreditNote\CreditNote;
 use CreditNote\Model\CreditNote as CreditNoteModel;
 use CreditNote\Service\CreditNoteCreator;
+use CreditNote\Service\CreditNoteOrderRules;
 use CreditNote\Tests\Support\CreditNoteFixture;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -99,6 +100,50 @@ final class CreditNoteOrderAmountsTest extends IntegrationTestCase
         self::assertSame('5.000000', $creditNote->getTotalPrice());
         self::assertSame('6.000000', $creditNote->getTotalPriceWithTax(), 'the postage the customer paid');
         self::assertEqualsWithDelta($order->getTotalAmount(), (float) $creditNote->getTotalPriceWithTax(), 0.0001);
+    }
+
+    #[Test]
+    public function aFullRefundGivesThePostageBackAtEachOfTheRatesItWasTaxedAt(): void
+    {
+        $order = $this->fixture->paidOrderWithLines($this->fixture->customer(), [
+            ['price' => '50.000000', 'taxes' => ['20' => '10.000000']],
+            ['price' => '50.000000', 'taxes' => ['5.5' => '2.750000']],
+        ]);
+        $this->fixture->sharePostage($order, ['20' => ['5.000000', '1.000000'], '5.5' => ['5.000000', '0.280000']]);
+
+        $creditNote = $this->fullRefundOf($order);
+
+        self::assertSame([['5.000000', '6.000000'], ['5.000000', '5.280000']], $this->postageOf($creditNote));
+        $this->assertGivesBackTheOrder($order, $creditNote);
+
+        (new CreditNoteOrderRules())->putShippingLine($creditNote, $order);
+        self::assertCount(2, $this->postageOf($creditNote), 'put twice, given back once');
+    }
+
+    #[Test]
+    public function thePostageOfAnOrderEditedSinceIsGivenBackWholeAndOnce(): void
+    {
+        $order = $this->fixture->paidOrderWithLines($this->fixture->customer(), [['price' => '50.000000', 'taxes' => ['20' => '10.000000']]]);
+        $this->fixture->sharePostage($order, ['20' => ['5.000000', '1.000000'], '5.5' => ['5.000000', '0.280000']]);
+        $order->setPostage('6.000000')->setPostageTax('1.000000')->save();
+
+        self::assertSame([['5.000000', '6.000000']], $this->postageOf($this->fullRefundOf($order)));
+    }
+
+    /**
+     * @return list<array{string, string}> without and with tax
+     */
+    private function postageOf(CreditNoteModel $creditNote): array
+    {
+        $lines = [];
+
+        foreach ($creditNote->getCreditNoteDetails() as $line) {
+            if (CreditNoteOrderRules::SHIPPING === $line->getType()) {
+                $lines[] = [$line->getPrice(), $line->getPriceWithTax()];
+            }
+        }
+
+        return $lines;
     }
 
     private function fullRefundOf(Order $order): CreditNoteModel
