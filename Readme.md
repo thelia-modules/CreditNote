@@ -222,7 +222,7 @@ POST /api/admin/credit_notes
 ```
 
 The customer, the currency and the invoice address are the ones of the order, and each line is
-refunded at the price the order was invoiced. `status` is `proposed` (the default) or `accepted`.
+refunded at the price the customer paid: the one invoiced, less its share of the discount of the order. `status` is `proposed` (the default) or `accepted`.
 The type `order_full_refund` takes every line, the postage and the discount of the order, and
 reads no `lines`. The request is answered 422, and nothing is written, when the order does not
 exist or is not invoiced (not paid, or cancelled), when a line is not one of the order or is given

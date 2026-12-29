@@ -42,19 +42,20 @@ final class CreditNoteOrderAmountsTest extends IntegrationTestCase
     }
 
     /**
-     * @return iterable<string, array{int, list<array{price: string, taxes: array<string, string>, quantity: float, decimals?: int}>, string, string}>
+     * @return iterable<string, array{bool, list<array{price: string, taxes: array<string, string>, quantity: float, decimals?: int}>, string, string}>
      */
     public static function roundedOrders(): iterable
     {
+        // Read before the kernel boots: the models of the core cannot be loaded here.
         $threeAt832 = [['price' => '8.320000', 'taxes' => ['20' => '1.664000'], 'quantity' => 3.0]];
         $twoAt999 = [['price' => '8.325000', 'taxes' => ['20' => '1.665000'], 'quantity' => 2.0]];
         $twoWeighed = array_fill(0, 2, ['price' => '14.820000', 'taxes' => [], 'quantity' => 1.25, 'decimals' => 2]);
 
-        yield 'units rounded, the lines cost less than unrounded' => [ConfigQuery::ROUNDING_MODE_SUM_OF_ROUNDINGS, $threeAt832, '24.960000', '29.940000'];
-        yield 'units rounded, the lines cost more than unrounded' => [ConfigQuery::ROUNDING_MODE_SUM_OF_ROUNDINGS, $twoAt999, '16.660000', '20.000000'];
-        yield 'units rounded, the lines are added before the cent' => [ConfigQuery::ROUNDING_MODE_SUM_OF_ROUNDINGS, $twoWeighed, '37.050000', '37.050000'];
-        yield 'lines rounded, three units' => [ConfigQuery::ROUNDING_MODE_ROUNDING_OF_SUMS, $threeAt832, '24.960000', '29.950000'];
-        yield 'lines rounded, two units' => [ConfigQuery::ROUNDING_MODE_ROUNDING_OF_SUMS, $twoAt999, '16.650000', '19.980000'];
+        yield 'units rounded, the lines cost less than unrounded' => [true, $threeAt832, '24.960000', '29.940000'];
+        yield 'units rounded, the lines cost more than unrounded' => [true, $twoAt999, '16.660000', '20.000000'];
+        yield 'units rounded, the lines are added before the cent' => [true, $twoWeighed, '37.050000', '37.050000'];
+        yield 'lines rounded, three units' => [false, $threeAt832, '24.960000', '29.950000'];
+        yield 'lines rounded, two units' => [false, $twoAt999, '16.650000', '19.980000'];
     }
 
     /**
@@ -62,9 +63,9 @@ final class CreditNoteOrderAmountsTest extends IntegrationTestCase
      */
     #[Test]
     #[DataProvider('roundedOrders')]
-    public function aFullRefundGivesBackTheTotalOfTheOrderWhateverItsRounding(int $roundingMode, array $lines, string $withoutTax, string $withTax): void
+    public function aFullRefundGivesBackTheTotalOfTheOrderWhateverItsRounding(bool $unitsRounded, array $lines, string $withoutTax, string $withTax): void
     {
-        ConfigQuery::write('order_rounding_mode', (string) $roundingMode);
+        ConfigQuery::write('order_rounding_mode', (string) ($unitsRounded ? ConfigQuery::ROUNDING_MODE_SUM_OF_ROUNDINGS : ConfigQuery::ROUNDING_MODE_ROUNDING_OF_SUMS));
         $order = $this->fixture->paidOrderWithLines($this->fixture->customer(), $lines);
 
         $creditNote = $this->fullRefundOf($order);
@@ -72,6 +73,18 @@ final class CreditNoteOrderAmountsTest extends IntegrationTestCase
         self::assertSame($withTax, $creditNote->getTotalPriceWithTax());
         self::assertSame($withoutTax, $creditNote->getTotalPrice());
         $this->assertGivesBackTheOrder($order, $creditNote);
+    }
+
+    #[Test]
+    public function aFullRefundOfWeighedLinesGivesBackWhatTheOrderStates(): void
+    {
+        ConfigQuery::write('order_rounding_mode', (string) ConfigQuery::ROUNDING_MODE_SUM_OF_ROUNDINGS);
+        $order = $this->fixture->paidOrderWithLines($this->fixture->customer(), [
+            ['price' => '23.767000', 'taxes' => [], 'quantity' => 0.03, 'decimals' => 2],
+            ['price' => '18.526000', 'taxes' => ['5.5' => '1.018930'], 'quantity' => 0.73, 'decimals' => 2],
+        ]);
+
+        $this->assertGivesBackTheOrder($order, $this->fullRefundOf($order));
     }
 
     #[Test]
@@ -100,6 +113,51 @@ final class CreditNoteOrderAmountsTest extends IntegrationTestCase
         self::assertSame('5.000000', $creditNote->getTotalPrice());
         self::assertSame('6.000000', $creditNote->getTotalPriceWithTax(), 'the postage the customer paid');
         self::assertEqualsWithDelta($order->getTotalAmount(), (float) $creditNote->getTotalPriceWithTax(), 0.0001);
+    }
+
+    #[Test]
+    public function aPartialRefundOfADiscountedOrderGivesBackThePricePaid(): void
+    {
+        $order = $this->fixture->paidOrderWithLines($this->fixture->customer(), [
+            ['price' => '100.000000', 'taxes' => ['20' => '20.000000']],
+            ['price' => '100.000000', 'taxes' => ['20' => '20.000000']],
+        ]);
+        $order->setDiscount('48.000000')->save();
+
+        foreach ($order->getOrderProducts() as $line) {
+            $creditNote = $this->refundOf($order, [$line->getId() => 1.0]);
+
+            self::assertSame('24.000000', $creditNote->getDiscountWithTax(), 'half of the goods, half of the discount');
+            self::assertSame('20.000000', $creditNote->getDiscountWithoutTax());
+            self::assertSame('96.000000', $creditNote->getTotalPriceWithTax());
+            self::assertSame('80.000000', $creditNote->getTotalPrice());
+        }
+    }
+
+    #[Test]
+    public function theRefundsOfADiscountedOrderNeverAddUpToMoreThanItCost(): void
+    {
+        $order = $this->fixture->paidOrderWithLines($this->fixture->customer(), [['price' => '10.000000', 'taxes' => [], 'quantity' => 3.0]]);
+        $order->setDiscount('10.000000')->save();
+        $line = $order->getOrderProducts()->getFirst()->getId();
+
+        $refunds = array_map(fn (): string => $this->refundOf($order, [$line => 1.0])->getTotalPriceWithTax(), range(1, 3));
+
+        self::assertSame(['6.670000', '6.670000', '6.660000'], $refunds);
+    }
+
+    #[Test]
+    public function whatIsLeftIsGivenBackAfterARefundWrittenWithoutTheDiscount(): void
+    {
+        $customer = $this->fixture->customer();
+        $order = $this->fixture->paidOrder($customer);
+        $order->setDiscount('47.040000')->save();
+        $this->fixture->creditNote($customer, $order, 'accepted')->save();
+        $this->fixture->creditNote($customer, $order, 'refused')->save();
+
+        $creditNote = $this->refundOf($order, [$order->getOrderProducts()->getFirst()->getId() => 1.0]);
+
+        self::assertSame('70.560000', $creditNote->getTotalPriceWithTax(), '188.16 paid, 117.60 already given back');
     }
 
     #[Test]
@@ -144,6 +202,14 @@ final class CreditNoteOrderAmountsTest extends IntegrationTestCase
         }
 
         return $lines;
+    }
+
+    /**
+     * @param array<int, float> $quantities by order product id
+     */
+    private function refundOf(Order $order, array $quantities): CreditNoteModel
+    {
+        return $this->getService(CreditNoteCreator::class)->fromOrder($order->getId(), 'back_product', $quantities);
     }
 
     private function fullRefundOf(Order $order): CreditNoteModel

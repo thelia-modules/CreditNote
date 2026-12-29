@@ -23,8 +23,8 @@ use Thelia\Model\OrderQuery;
 /**
  * Creates a credit note from an order, outside the back-office form: the customer, the currency
  * and the invoice address are the ones of the order, the lines refund the quantities asked at
- * the prices the order was invoiced, and a full refund takes every line, the postage and the
- * discount of the order, as the back-office does.
+ * the prices the order was invoiced, less their share of its discount, and a full refund takes
+ * every line, the postage and the discount of the order, as the back-office does.
  *
  * What a credit note takes from its order is in CreditNoteOrderRules, shared with the
  * back-office form. The ceiling of the order, the reference and the accounting number are
@@ -97,7 +97,7 @@ final readonly class CreditNoteCreator
         if ($fullRefund) {
             $this->rules->setFullRefundDiscount($creditNote, $order);
         } else {
-            $creditNote->setDiscountWithoutTax('0.000000')->setDiscountWithTax('0.000000');
+            $this->rules->setPartialRefundDiscount($creditNote, $order);
         }
 
         $this->rules->setTotals($creditNote);

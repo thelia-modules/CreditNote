@@ -7,6 +7,9 @@ namespace CreditNote\Service;
 use CreditNote\Exception\CreditNoteCreationException;
 use CreditNote\Model\CreditNote;
 use CreditNote\Model\CreditNoteDetail;
+use CreditNote\Model\CreditNoteQuery;
+use Propel\Runtime\ActiveQuery\Criteria;
+use Thelia\Domain\Catalog\Quantity\QuantityScale;
 use Thelia\Domain\Pricing\MoneyRounding;
 use Thelia\Model\Order;
 
@@ -125,6 +128,57 @@ final readonly class CreditNoteOrderRules
     }
 
     /**
+     * The discount of a credit note on some lines of the order: their share of the one of the
+     * order, so that a line is given back at the price it was paid. The rounding of the shares,
+     * or a credit note written without its share, is made up here: the lines never give back
+     * more than what the customer paid for the goods.
+     */
+    public function setPartialRefundDiscount(CreditNote $creditNote, Order $order): void
+    {
+        $goodsTax = 0;
+        $goods = $order->getTotalAmount($goodsTax, false, false);
+        $orderDiscount = (float) $this->fullRefundDiscount($order);
+        [$withoutTax, $withTax] = $this->orderLinesTotals($creditNote);
+        $discount = 0.0;
+
+        if ($orderDiscount > 0 && $withTax > 0) {
+            $discount = MoneyRounding::toTheCent($orderDiscount * $withTax / $goods);
+            $left = $goods - $orderDiscount - $this->linesGivenBackByOthers($creditNote, $order);
+
+            // Nothing left: the ceiling of the order says so, better than a credit note worth nothing.
+            if ($left > 0) {
+                $discount = max($discount, MoneyRounding::toTheCent($withTax - $left));
+            }
+        }
+
+        $creditNote
+            ->setDiscountWithoutTax(\sprintf('%.6F', $discount > 0 ? $discount * $withoutTax / $withTax : 0.0))
+            ->setDiscountWithTax(\sprintf('%.6F', $discount));
+    }
+
+    /** With tax, discounts taken off; a refused credit note gives nothing back. */
+    private function linesGivenBackByOthers(CreditNote $creditNote, Order $order): float
+    {
+        $others = CreditNoteQuery::create()
+            ->filterByOrderId($order->getId())
+            ->useCreditNoteStatusQuery()
+                ->filterByCode('refused', Criteria::NOT_EQUAL)
+            ->endUse();
+
+        if (null !== $creditNote->getId()) {
+            $others->filterById($creditNote->getId(), Criteria::NOT_EQUAL);
+        }
+
+        $givenBack = 0.0;
+
+        foreach ($others->find() as $other) {
+            $givenBack += max(0.0, $this->orderLinesTotals($other)[1] - (float) $other->getDiscountWithTax());
+        }
+
+        return $givenBack;
+    }
+
+    /**
      * The lines of the order are totalled by the rounding rule of the order, so that giving
      * back all of them gives back its total; a free amount is rounded to the cent.
      */
@@ -145,12 +199,20 @@ final readonly class CreditNoteOrderRules
 
     /**
      * The lines of the order the credit note gives back, without and with tax, before any
-     * discount: added up then rounded to the cent, as Order::getTotalAmount() does.
+     * discount: added up then rounded to the cent, as Order::getTotalAmount() does. All of them
+     * give back the total the order states, whatever cent the same sum would come to here.
      *
      * @return array{float, float}
      */
     private function orderLinesTotals(CreditNote $creditNote): array
     {
+        if ($this->givesBackEveryLine($creditNote)) {
+            $tax = 0;
+            $goods = $creditNote->getOrder()->getTotalAmount($tax, false, false);
+
+            return [MoneyRounding::toTheCent($goods - $tax), MoneyRounding::toTheCent($goods)];
+        }
+
         $withoutTax = 0.0;
         $withTax = 0.0;
 
@@ -164,6 +226,28 @@ final readonly class CreditNoteOrderRules
         }
 
         return [MoneyRounding::toTheCent($withoutTax), MoneyRounding::toTheCent($withTax)];
+    }
+
+    private function givesBackEveryLine(CreditNote $creditNote): bool
+    {
+        if (null === $creditNote->getOrder()) {
+            return false;
+        }
+
+        $left = [];
+
+        foreach ($creditNote->getOrder()->getOrderProducts() as $orderProduct) {
+            $left[(int) $orderProduct->getId()] = QuantityScale::micro((float) $orderProduct->getQuantity());
+        }
+
+        foreach ($creditNote->getCreditNoteDetails() as $creditNoteDetail) {
+            if ($this->refundsAnOrderLine($creditNote, $creditNoteDetail)) {
+                $orderProductId = (int) $creditNoteDetail->getOrderProduct()->getId();
+                $left[$orderProductId] = ($left[$orderProductId] ?? 0) - QuantityScale::micro((float) $creditNoteDetail->getQuantity());
+            }
+        }
+
+        return [] === array_filter($left);
     }
 
     private function refundsAnOrderLine(CreditNote $creditNote, CreditNoteDetail $creditNoteDetail): bool

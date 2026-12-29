@@ -9,7 +9,8 @@ use Symfony\Component\Validator\Constraints as Assert;
 
 /**
  * What an administrator sends to create a credit note from an order: the order, the type of
- * credit note, and the lines of the order to refund with their quantity. A full refund
+ * credit note, and the lines of the order to refund with their quantity, given back at the price
+ * paid: less their share of the discount of the order. A full refund
  * (`order_full_refund`) takes every line, the postage and the discount of the order: its lines
  * are not read.
  */
