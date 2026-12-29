@@ -19,14 +19,8 @@ final readonly class CreditNoteOrderLine
 {
     public function fill(CreditNoteDetail $creditNoteDetail, OrderProduct $orderProduct): void
     {
-        $inPromo = (bool) (int) $orderProduct->getWasInPromo();
-        $priceWithoutTax = (float) ($inPromo ? $orderProduct->getPromoPrice() : $orderProduct->getPrice());
-        $priceWithTax = $priceWithoutTax;
-
-        /** @var OrderProductTax $orderProductTax */
-        foreach ($orderProduct->getOrderProductTaxes() as $orderProductTax) {
-            $priceWithTax += (float) ($inPromo ? $orderProductTax->getPromoAmount() : $orderProductTax->getAmount());
-        }
+        [$priceWithoutTax, $taxes] = self::unitAmounts($orderProduct);
+        $priceWithTax = $priceWithoutTax + array_sum($taxes);
 
         $creditNoteDetail
             ->setOrderProduct($orderProduct)
@@ -42,5 +36,24 @@ final readonly class CreditNoteOrderLine
                     : $pse->getProduct()->getTaxRuleId()
             );
         }
+    }
+
+    /**
+     * What one unit of the line was invoiced, as the order froze it: its price without tax and
+     * each of its taxes, the promotional ones when it was sold in promotion.
+     *
+     * @return array{float, list<float>}
+     */
+    public static function unitAmounts(OrderProduct $orderProduct): array
+    {
+        $inPromo = (bool) (int) $orderProduct->getWasInPromo();
+        $taxes = [];
+
+        /** @var OrderProductTax $orderProductTax */
+        foreach ($orderProduct->getOrderProductTaxes() as $orderProductTax) {
+            $taxes[] = (float) ($inPromo ? $orderProductTax->getPromoAmount() : $orderProductTax->getAmount());
+        }
+
+        return [(float) ($inPromo ? $orderProduct->getPromoPrice() : $orderProduct->getPrice()), $taxes];
     }
 }

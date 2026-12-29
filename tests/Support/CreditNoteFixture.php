@@ -90,6 +90,46 @@ final class CreditNoteFixture
         return $order;
     }
 
+    /**
+     * A paid order with the given lines, each at a price without tax and the taxes of one unit
+     * by rate, as the order freezes them.
+     *
+     * @param list<array{price: string, taxes: array<string, string>, quantity?: float, decimals?: int}> $lines
+     */
+    public function paidOrderWithLines(Customer $customer, array $lines): Order
+    {
+        $order = $this->factory->order($customer, ['statusCode' => OrderStatus::CODE_PAID]);
+
+        foreach ($lines as $index => $line) {
+            $orderProduct = (new OrderProduct())
+                ->setOrderId($order->getId())
+                ->setProductRef('LINE-'.$index)
+                ->setProductSaleElementsRef('LINE-'.$index)
+                ->setTitle('Line '.$index)
+                ->setQuantity($line['quantity'] ?? 1.0)
+                ->setQuantityDecimals($line['decimals'] ?? 0)
+                ->setPrice($line['price'])
+                ->setPromoPrice('0.000000')
+                ->setWasNew(0)
+                ->setWasInPromo(0);
+            $orderProduct->save($this->connection);
+
+            foreach ($line['taxes'] as $rate => $amount) {
+                (new OrderProductTax())
+                    ->setOrderProductId($orderProduct->getId())
+                    ->setTitle('VAT '.$rate.'%')
+                    ->setAmount($amount)
+                    ->setPromoAmount('0.000000')
+                    ->setTaxRate((string) $rate)
+                    ->save($this->connection);
+            }
+        }
+
+        $order->clearOrderProducts();
+
+        return $order;
+    }
+
     public function address(Customer $customer): CreditNoteAddress
     {
         $address = (new CreditNoteAddress())

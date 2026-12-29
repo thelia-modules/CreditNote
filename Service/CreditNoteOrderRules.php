@@ -7,13 +7,14 @@ namespace CreditNote\Service;
 use CreditNote\Exception\CreditNoteCreationException;
 use CreditNote\Model\CreditNote;
 use CreditNote\Model\CreditNoteDetail;
+use Thelia\Domain\Pricing\MoneyRounding;
 use Thelia\Model\Order;
 
 /**
  * What a credit note takes from its order, whoever writes it: the back-office form and the API
  * apply the same rules. The order must be invoiced; a full refund gives the postage back on a
- * line of its own and takes the discount of the order; the totals are the lines minus the
- * discount.
+ * line of its own and takes the discount of the order; the totals are the lines, rounded as the
+ * order rounded them, minus the discount.
  */
 final readonly class CreditNoteOrderRules
 {
@@ -76,19 +77,55 @@ final readonly class CreditNoteOrderRules
     }
 
     /**
-     * Each line is rounded to the cent before it is added, as the order ceiling compares cents.
+     * The lines of the order are totalled by the rounding rule of the order, so that giving
+     * back all of them gives back its total; a free amount is rounded to the cent.
      */
     public function setTotals(CreditNote $creditNote): void
     {
-        $totalPrice = 0;
-        $totalPriceWithTax = 0;
+        [$totalPrice, $totalPriceWithTax] = $this->orderLinesTotals($creditNote);
 
         foreach ($creditNote->getCreditNoteDetails() as $creditNoteDetail) {
-            $totalPrice += Cents::of((float) $creditNoteDetail->getPrice() * (float) $creditNoteDetail->getQuantity());
-            $totalPriceWithTax += Cents::of((float) $creditNoteDetail->getPriceWithTax() * (float) $creditNoteDetail->getQuantity());
+            if (!$this->refundsAnOrderLine($creditNote, $creditNoteDetail)) {
+                $totalPrice += Cents::of((float) $creditNoteDetail->getPrice() * (float) $creditNoteDetail->getQuantity()) / 100;
+                $totalPriceWithTax += Cents::of((float) $creditNoteDetail->getPriceWithTax() * (float) $creditNoteDetail->getQuantity()) / 100;
+            }
         }
 
-        $creditNote->setTotalPrice(Cents::toDecimal($totalPrice - Cents::of($creditNote->getDiscountWithoutTax())));
-        $creditNote->setTotalPriceWithTax(Cents::toDecimal($totalPriceWithTax - Cents::of($creditNote->getDiscountWithTax())));
+        $creditNote->setTotalPrice(self::decimal($totalPrice - (float) $creditNote->getDiscountWithoutTax()));
+        $creditNote->setTotalPriceWithTax(self::decimal($totalPriceWithTax - (float) $creditNote->getDiscountWithTax()));
+    }
+
+    /**
+     * The lines of the order the credit note gives back, without and with tax, before any
+     * discount: added up then rounded to the cent, as Order::getTotalAmount() does.
+     *
+     * @return array{float, float}
+     */
+    private function orderLinesTotals(CreditNote $creditNote): array
+    {
+        $withoutTax = 0.0;
+        $withTax = 0.0;
+
+        foreach ($creditNote->getCreditNoteDetails() as $creditNoteDetail) {
+            if ($this->refundsAnOrderLine($creditNote, $creditNoteDetail)) {
+                [$unitPrice, $unitTaxes] = CreditNoteOrderLine::unitAmounts($creditNoteDetail->getOrderProduct());
+                [$amount, $tax] = $creditNote->getOrder()->getLineAmounts((float) $creditNoteDetail->getQuantity(), $unitPrice, $unitTaxes);
+                $withoutTax += $amount;
+                $withTax += $amount + $tax;
+            }
+        }
+
+        return [MoneyRounding::toTheCent($withoutTax), MoneyRounding::toTheCent($withTax)];
+    }
+
+    private function refundsAnOrderLine(CreditNote $creditNote, CreditNoteDetail $creditNoteDetail): bool
+    {
+        return null !== $creditNote->getOrder() && null !== $creditNoteDetail->getOrderProduct();
+    }
+
+    /** The cent, as the decimal columns hold it. */
+    private static function decimal(float $amount): string
+    {
+        return \sprintf('%.6F', MoneyRounding::toTheCent($amount));
     }
 }

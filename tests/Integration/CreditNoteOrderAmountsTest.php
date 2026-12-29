@@ -1,0 +1,89 @@
+<?php
+
+declare(strict_types=1);
+
+namespace CreditNote\Tests\Integration;
+
+use CreditNote\CreditNote;
+use CreditNote\Model\CreditNote as CreditNoteModel;
+use CreditNote\Service\CreditNoteCreator;
+use CreditNote\Tests\Support\CreditNoteFixture;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use Thelia\Model\ConfigQuery;
+use Thelia\Model\ModuleQuery;
+use Thelia\Model\Order;
+use Thelia\Test\IntegrationTestCase;
+
+/**
+ * A credit note gives back what the order charged, to the cent and tax by tax: the rounding
+ * rule of the order, its discount and the rates of its postage.
+ */
+final class CreditNoteOrderAmountsTest extends IntegrationTestCase
+{
+    private CreditNoteFixture $fixture;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        if (!ModuleQuery::create()->findOneByCode(CreditNote::getModuleCode())?->getActivate()) {
+            self::markTestSkipped('The CreditNote module is not active in the test database.');
+        }
+
+        $this->fixture = new CreditNoteFixture($this->getPropelConnection());
+    }
+
+    protected function tearDown(): void
+    {
+        parent::tearDown();
+        ConfigQuery::resetCache();
+    }
+
+    /**
+     * @return iterable<string, array{int, list<array{price: string, taxes: array<string, string>, quantity: float, decimals?: int}>, string, string}>
+     */
+    public static function roundedOrders(): iterable
+    {
+        $threeAt832 = [['price' => '8.320000', 'taxes' => ['20' => '1.664000'], 'quantity' => 3.0]];
+        $twoAt999 = [['price' => '8.325000', 'taxes' => ['20' => '1.665000'], 'quantity' => 2.0]];
+        $twoWeighed = array_fill(0, 2, ['price' => '14.820000', 'taxes' => [], 'quantity' => 1.25, 'decimals' => 2]);
+
+        yield 'units rounded, the lines cost less than unrounded' => [ConfigQuery::ROUNDING_MODE_SUM_OF_ROUNDINGS, $threeAt832, '24.960000', '29.940000'];
+        yield 'units rounded, the lines cost more than unrounded' => [ConfigQuery::ROUNDING_MODE_SUM_OF_ROUNDINGS, $twoAt999, '16.660000', '20.000000'];
+        yield 'units rounded, the lines are added before the cent' => [ConfigQuery::ROUNDING_MODE_SUM_OF_ROUNDINGS, $twoWeighed, '37.050000', '37.050000'];
+        yield 'lines rounded, three units' => [ConfigQuery::ROUNDING_MODE_ROUNDING_OF_SUMS, $threeAt832, '24.960000', '29.950000'];
+        yield 'lines rounded, two units' => [ConfigQuery::ROUNDING_MODE_ROUNDING_OF_SUMS, $twoAt999, '16.650000', '19.980000'];
+    }
+
+    /**
+     * @param list<array{price: string, taxes: array<string, string>, quantity: float, decimals?: int}> $lines
+     */
+    #[Test]
+    #[DataProvider('roundedOrders')]
+    public function aFullRefundGivesBackTheTotalOfTheOrderWhateverItsRounding(int $roundingMode, array $lines, string $withoutTax, string $withTax): void
+    {
+        ConfigQuery::write('order_rounding_mode', (string) $roundingMode);
+        $order = $this->fixture->paidOrderWithLines($this->fixture->customer(), $lines);
+
+        $creditNote = $this->fullRefundOf($order);
+
+        self::assertSame($withTax, $creditNote->getTotalPriceWithTax());
+        self::assertSame($withoutTax, $creditNote->getTotalPrice());
+        $this->assertGivesBackTheOrder($order, $creditNote);
+    }
+
+    private function fullRefundOf(Order $order): CreditNoteModel
+    {
+        return $this->getService(CreditNoteCreator::class)->fromOrder($order->getId(), 'order_full_refund', []);
+    }
+
+    private function assertGivesBackTheOrder(Order $order, CreditNoteModel $creditNote): void
+    {
+        $tax = 0;
+        $total = $order->getTotalAmount($tax);
+
+        self::assertEqualsWithDelta($total, (float) $creditNote->getTotalPriceWithTax(), 0.0001, 'the total of the order');
+        self::assertEqualsWithDelta($tax, (float) $creditNote->getTotalPriceWithTax() - (float) $creditNote->getTotalPrice(), 0.0051, 'the tax of the invoice');
+    }
+}
