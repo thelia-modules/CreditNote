@@ -10,6 +10,7 @@ use Thelia\Core\Event\PdfEvent;
 use Thelia\Core\Event\TheliaEvents;
 use Thelia\Core\Template\Parser\ParserResolver;
 use Thelia\Core\Template\TemplateHelperInterface;
+use Thelia\Domain\SaleUnit\Config\SaleUnitConfigScope;
 
 /**
  * Renders the printable credit note from the active PDF template, the way the core renders
@@ -35,6 +36,9 @@ final readonly class CreditNotePdfRenderer
      * CreditNoteDocumentLocale): the template receives it as `document_locale`, along with the
      * title of the credit note type in that language, since the loops of the module translate
      * their titles in the language of the current session, not of the document.
+     *
+     * The shop printed on it is the one of the invoice it gives back: the sale unit the order
+     * was placed on, whatever unit the request resolved.
      */
     public function renderHtml(CreditNote $creditNote): string
     {
@@ -44,11 +48,14 @@ final readonly class CreditNotePdfRenderer
 
         $locale = $this->documentLocale->forCreditNote($creditNote);
 
-        return $parser->render(self::DOCUMENT, [
+        $render = static fn (): string => $parser->render(self::DOCUMENT, [
             'credit_note_id' => $creditNote->getId(),
             'document_locale' => $locale,
             'credit_note_type_title' => (string) $creditNote->getCreditNoteType()?->setLocale($locale)->getTitle(),
         ]);
+        $order = $creditNote->getOrder();
+
+        return null === $order ? $render() : SaleUnitConfigScope::runFor($order->getSaleUnitId(), $render);
     }
 
     /**
