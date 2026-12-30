@@ -33,7 +33,7 @@ INSERT INTO `credit_note_type` (`id`, `code`, `position`, `color`, `required_ord
 INSERT INTO `credit_note_type_i18n` (`id`, `locale`, `title`, `description`, `chapo`, `postscriptum`) VALUES
 (1, 'en_US', 'Order Full refund', '', '', ''),
 (1, 'fr_FR', 'Remboursement complet', '', '', ''),
-(2, 'en_US', 'Back Product', '', '', ''),
+(2, 'en_US', 'Returned product', '', '', ''),
 (2, 'fr_FR', 'Retour produit', '', '', ''),
 (3, 'en_US', 'Billing error', '', '', ''),
 (3, 'fr_FR', 'Erreur de facturation', '', '', ''),

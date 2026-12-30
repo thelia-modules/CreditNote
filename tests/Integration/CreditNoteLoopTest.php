@@ -54,7 +54,7 @@ final class CreditNoteLoopTest extends IntegrationTestCase
         self::assertSame('196.000000', $row['TOTAL_PRICE'], 'decimals come back as strings');
         self::assertSame('235.200000', $row['TOTAL_PRICE_WITH_TAX']);
         self::assertSame('Accepted', $row['STATUS_TITLE']);
-        self::assertSame('Back Product', $row['TYPE_TITLE']);
+        self::assertSame('Returned product', $row['TYPE_TITLE']);
         self::assertInstanceOf(\DateTimeInterface::class, $row['INVOICE_DATE']);
     }
 

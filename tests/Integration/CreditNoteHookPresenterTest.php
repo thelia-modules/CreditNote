@@ -55,7 +55,7 @@ final class CreditNoteHookPresenterTest extends IntegrationTestCase
         self::assertStringContainsString($first->getInvoiceRef(), $acceptedRow['invoice_html']);
         self::assertStringContainsString($order->getRef(), $acceptedRow['order_html']);
         self::assertSame('Accepted', $acceptedRow['status']);
-        self::assertSame('Back Product', $acceptedRow['type']);
+        self::assertSame('Returned product', $acceptedRow['type']);
         self::assertStringContainsString('117', $acceptedRow['amount_html']);
         self::assertStringContainsString('98', $acceptedRow['amount_html']);
         self::assertFalse($rows[0]['numbered'], 'a proposed credit note has no number yet');
