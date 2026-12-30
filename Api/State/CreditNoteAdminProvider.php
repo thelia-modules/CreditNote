@@ -11,6 +11,8 @@ use ApiPlatform\State\Pagination\TraversablePaginator;
 use ApiPlatform\State\ProviderInterface;
 use CreditNote\Api\Resource\CreditNote as CreditNoteResource;
 use CreditNote\Model\CreditNoteQuery;
+use CreditNote\Model\Map\CreditNoteTableMap;
+use CreditNote\Service\CustomerPortfolio;
 use Propel\Runtime\ActiveQuery\Criteria;
 use Thelia\Core\Security\AccessManager;
 
@@ -26,6 +28,7 @@ final readonly class CreditNoteAdminProvider implements ProviderInterface
         private CreditNoteApiAccess $access,
         private CreditNoteResourceMapper $mapper,
         private Pagination $pagination,
+        private CustomerPortfolio $portfolio,
     ) {
     }
 
@@ -36,11 +39,12 @@ final readonly class CreditNoteAdminProvider implements ProviderInterface
         if (!$operation instanceof CollectionOperationInterface) {
             $creditNote = CreditNoteQuery::create()->findPk((int) ($uriVariables['id'] ?? 0));
 
-            return null === $creditNote ? null : $this->mapper->mapOne($creditNote);
+            return null === $creditNote || !$this->portfolio->reaches((int) $creditNote->getCustomerId()) ? null : $this->mapper->mapOne($creditNote);
         }
 
         $filters = $context['filters'] ?? [];
         $query = $this->withWhatARowShows(CreditNoteQuery::create())->orderById(Criteria::DESC);
+        $this->portfolio->restrict($query, CreditNoteTableMap::COL_CUSTOMER_ID);
 
         if (is_numeric($filters['customerId'] ?? null)) {
             $query->filterByCustomerId((int) $filters['customerId']);

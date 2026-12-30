@@ -1,0 +1,7 @@
+parameters:
+    reportUnmatchedIgnoredErrors: false
+    ignoreErrors:
+        # Thelia 3.5 class, absent from an older core: the service then receives null (see Service/CustomerPortfolio.php).
+        -
+            message: '#Thelia\\Domain\\Sales\\Service\\PortfolioResolver#'
+            path: Service/CustomerPortfolio.php

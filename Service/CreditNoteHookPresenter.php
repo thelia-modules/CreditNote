@@ -8,6 +8,7 @@ use CreditNote\Helper\BadgeColor;
 use CreditNote\Model\CreditNoteQuery;
 use CreditNote\Model\CreditNoteStatusQuery;
 use CreditNote\Model\CreditNoteDetailQuery;
+use CreditNote\Model\Map\CreditNoteTableMap;
 use CreditNote\Model\OrderCreditNoteQuery;
 use Propel\Runtime\ActiveQuery\Criteria;
 use Thelia\Model\OrderQuery;
@@ -20,6 +21,7 @@ final class CreditNoteHookPresenter
 {
     public function __construct(
         private readonly LocalizedMoney $money,
+        private readonly CustomerPortfolio $portfolio,
     ) {
     }
 
@@ -119,7 +121,7 @@ final class CreditNoteHookPresenter
 
         $entries = [];
         foreach ($statuses as $status) {
-            $count = CreditNoteQuery::create()->filterByStatusId($status->getId())->count();
+            $count = $this->reachableCreditNotes()->filterByStatusId($status->getId())->count();
             if ($count === 0) {
                 continue;
             }
@@ -136,6 +138,14 @@ final class CreditNoteHookPresenter
 
     public function totalCount(): int
     {
-        return CreditNoteQuery::create()->count();
+        return $this->reachableCreditNotes()->count();
+    }
+
+    private function reachableCreditNotes(): CreditNoteQuery
+    {
+        $query = CreditNoteQuery::create();
+        $this->portfolio->restrict($query, CreditNoteTableMap::COL_CUSTOMER_ID);
+
+        return $query;
     }
 }

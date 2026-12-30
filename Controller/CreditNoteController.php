@@ -22,6 +22,7 @@ use CreditNote\Service\CreditNoteCounter;
 use CreditNote\Service\CreditNoteOrderLine;
 use CreditNote\Service\CreditNoteOrderRules;
 use CreditNote\Service\CreditNotePdfRenderer;
+use CreditNote\Service\CustomerPortfolio;
 use CreditNote\Exception\CreditNoteCreationException;
 use CreditNote\Exception\CreditNoteExceedsOrderException;
 use CreditNote\Exception\CreditNoteLineExceedsOrderException;
@@ -67,7 +68,9 @@ use Thelia\Model\CurrencyQuery;
 use Thelia\Model\Customer;
 use Thelia\Model\CustomerQuery;
 use Thelia\Model\Map\AddressTableMap;
+use Thelia\Model\Map\CustomerTableMap;
 use Thelia\Model\Map\OrderAddressTableMap;
+use Thelia\Model\Map\OrderTableMap;
 use Thelia\Model\Order;
 use Thelia\Model\OrderQuery;
 use CreditNote\CreditNote as CreditNoteModule;
@@ -88,6 +91,10 @@ class CreditNoteController extends BaseAdminController
     private const CSRF_TOKEN_ID = 'credit_note';
 
     use CriteriaSearchHelper;
+
+    public function __construct(private readonly CustomerPortfolio $portfolio)
+    {
+    }
 
     /**
      * @param Request $request
@@ -438,7 +445,7 @@ class CreditNoteController extends BaseAdminController
 
         $creditNote = CreditNoteQuery::create()->findPk($creditNoteId);
 
-        if (null === $creditNote || !$creditNote->getCreditNoteStatus()->getInvoiced()) {
+        if (null === $creditNote || !$this->portfolio->reaches((int) $creditNote->getCustomerId()) || !$creditNote->getCreditNoteStatus()->getInvoiced()) {
             throw new NotFoundHttpException();
         }
 
@@ -474,7 +481,36 @@ class CreditNoteController extends BaseAdminController
      */
     private function findCreditNote(int $id): CreditNote
     {
-        return CreditNoteQuery::create()->findPk($id) ?? throw new NotFoundHttpException();
+        $creditNote = CreditNoteQuery::create()->findPk($id) ?? throw new NotFoundHttpException();
+
+        // The credit note of a customer out of the portfolio answers as a missing one.
+        if (!$this->portfolio->reaches((int) $creditNote->getCustomerId())) {
+            throw new NotFoundHttpException();
+        }
+
+        return $creditNote;
+    }
+
+    /**
+     * The order, the customer and the address the form names: each must belong to a customer of the portfolio.
+     */
+    private function assertWithinPortfolio(Form $form): void
+    {
+        $customerIds = [(int) $form->get('customer_id')->getData() ?: null];
+
+        if ($orderId = (int) $form->get('order_id')->getData()) {
+            $customerIds[] = OrderQuery::create()->findPk($orderId)?->getCustomerId();
+        }
+
+        if ($addressId = (int) $form->get('invoice_address_id')->getData()) {
+            $customerIds[] = AddressQuery::create()->findPk($addressId)?->getCustomerId();
+        }
+
+        foreach ($customerIds as $customerId) {
+            if (null !== $customerId && !$this->portfolio->reaches((int) $customerId)) {
+                throw new NotFoundHttpException();
+            }
+        }
     }
 
     /**
@@ -614,6 +650,8 @@ class CreditNoteController extends BaseAdminController
         $form = $this->createForm(CreditNoteCreateForm::getName(), FormType::class, [], ['csrf_protection' => false]);
 
         $formValidate = $this->validateForm($form, 'post');
+
+        $this->assertWithinPortfolio($formValidate);
 
         if (null === $creditNote->getInvoiceRef()) {
             $this
@@ -1066,6 +1104,8 @@ class CreditNoteController extends BaseAdminController
             ->withColumn(AddressTableMap::COL_ZIPCODE, 'ZIPCODE')
             ->withColumn(AddressTableMap::COL_PHONE, 'PHONE');
 
+        $this->portfolio->restrict($customerQuery, CustomerTableMap::COL_ID);
+
         $customers = $customerQuery->find();
 
         $json = [
@@ -1132,6 +1172,8 @@ class CreditNoteController extends BaseAdminController
             ->withColumn(OrderAddressTableMap::COL_CITY, 'CITY')
             ->withColumn(OrderAddressTableMap::COL_ZIPCODE, 'ZIPCODE')
             ->withColumn(OrderAddressTableMap::COL_PHONE, 'PHONE');
+
+        $this->portfolio->restrict($orderQuery, OrderTableMap::COL_CUSTOMER_ID);
 
         $orders = $orderQuery->find();
 

@@ -19,6 +19,10 @@ use Thelia\Model\CurrencyQuery;
  */
 final readonly class CreditNoteListReader
 {
+    public function __construct(private CustomerPortfolio $portfolio)
+    {
+    }
+
     /**
      * A page past the last one (a bookmark on a list that shrank) shows the last page.
      *
@@ -90,7 +94,10 @@ final readonly class CreditNoteListReader
      */
     private function query(CreditNoteListFilters $filters): CreditNoteQuery
     {
-        return $filters->applyTo(CreditNoteQuery::create())
+        $query = $filters->applyTo(CreditNoteQuery::create());
+        $this->portfolio->restrict($query, CreditNoteTableMap::COL_CUSTOMER_ID);
+
+        return $query
             ->joinWith('Customer')
             ->leftJoinWith('Order')
             ->joinWith('CreditNoteAddress')

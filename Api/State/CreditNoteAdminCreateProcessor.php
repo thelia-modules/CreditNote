@@ -13,12 +13,14 @@ use CreditNote\Exception\CreditNoteExceedsOrderException;
 use CreditNote\Exception\CreditNoteLineExceedsOrderException;
 use CreditNote\Exception\CreditNoteLineTooPreciseException;
 use CreditNote\Service\CreditNoteCreator;
+use CreditNote\Service\CustomerPortfolio;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use Thelia\Core\Security\AccessManager;
 use Thelia\Core\Security\Resource\AdminResources;
 use Thelia\Model\AdminLog;
+use Thelia\Model\OrderQuery;
 
 /**
  * Creates a credit note from an order for an administrator, and records it in the
@@ -35,6 +37,7 @@ final readonly class CreditNoteAdminCreateProcessor implements ProcessorInterfac
         private CreditNoteCreator $creator,
         private CreditNoteResourceMapper $mapper,
         private RequestStack $requestStack,
+        private CustomerPortfolio $portfolio,
     ) {
     }
 
@@ -44,6 +47,13 @@ final readonly class CreditNoteAdminCreateProcessor implements ProcessorInterfac
 
         if (!$data instanceof CreditNoteCreation) {
             throw new BadRequestHttpException('A credit note creation was expected.');
+        }
+
+        $order = OrderQuery::create()->findPk((int) $data->orderId);
+
+        // Same answer as for an order that does not exist.
+        if (null !== $order && !$this->portfolio->reaches((int) $order->getCustomerId())) {
+            throw new UnprocessableEntityHttpException(\sprintf('Order %d does not exist.', (int) $data->orderId));
         }
 
         $quantities = [];
