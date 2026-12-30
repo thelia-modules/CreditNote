@@ -1,3 +1,7 @@
+# 5.1.3
+
+- The credit note type of a returned product is called "Returned product" in English, not "Back Product". The update renames it on an existing shop, unless the merchant has changed the title.
+
 # 5.1.1
 
 - The document of a credit note on an order placed on a sale unit prints the name, the address and the identifiers of that unit, as the invoice does. It used to print those of the national shop.
