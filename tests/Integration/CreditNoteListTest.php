@@ -120,7 +120,7 @@ final class CreditNoteListTest extends IntegrationTestCase
         self::assertStringContainsString((string) $numbered->getInvoiceDate()?->format('d/m/Y'), $numberedRow['invoice_html'], 'the date of the document sits under its reference');
         self::assertTrue($numberedRow['numbered']);
         self::assertSame('Accepted', $numberedRow['status'], 'the title of the status in the locale asked');
-        self::assertSame('Back Product', $numberedRow['type']);
+        self::assertSame('Returned product', $numberedRow['type']);
 
         self::assertStringNotContainsString('credit-note-invoice-ref', $draftRow['invoice_html'], 'a draft has no invoice reference yet');
         self::assertFalse($draftRow['numbered'], 'a draft can still be edited and deleted');
